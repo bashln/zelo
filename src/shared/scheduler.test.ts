@@ -206,6 +206,21 @@ describe('scheduler', () => {
         spDate('2026-12-01T14:00:00').toISOString(),
       ]);
     });
+
+    it('in ignore mode never silences alerts even inside overnight DND (strict 24h medicine)', () => {
+      const result = computeNextOccurrence({
+        from: spDate('2026-12-01T14:00:00'),
+        anchor: spDate('2026-12-01T14:00:00'),
+        intervalMinutes: 480,
+        mode: 'fixed',
+        quietBehavior: 'ignore',
+        quietWindow: overnightDnd,
+        timezone: TZ,
+      });
+
+      expect(result.nextAt.toISOString()).toBe(spDate('2026-12-01T22:00:00').toISOString());
+      expect(result.skippedInQuiet).toEqual([]);
+    });
   });
 
   describe('previewSchedule', () => {

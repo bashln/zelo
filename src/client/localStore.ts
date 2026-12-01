@@ -111,7 +111,7 @@ export class LocalZeloStore {
 
   updateSettings(next: Settings, now = new Date()): Settings {
     const updatedActivities = this.state.activities.map((activity) => {
-      if (activity.paused) return activity;
+      if (activity.paused || activity.quietBehavior === 'ignore') return activity;
       const dueDate = new Date(activity.nextDueAt);
       if (!isInQuietWindow(dueDate, next.quietWindow, next.timezone)) {
         return activity;

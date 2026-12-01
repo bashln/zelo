@@ -376,23 +376,29 @@ export function App() {
           )}
         </div>
 
-        {!activity.paused && (skippedTimes.length > 0 || activity.snoozedUntil) && (
-          <div className="card-timeline">
-            {activity.snoozedUntil && <span className="timeline-pill snoozed">Adiado</span>}
-            {skippedTimes.map((t, idx) => (
-              <span key={`${t}-${idx}`} className="timeline-pill silenced">
-                <Moon size={11} />
-                {t}
-              </span>
-            ))}
-            {skippedTimes.length > 0 && (
-              <>
-                <span style={{ color: 'var(--text-muted)' }}>→</span>
-                <span className="timeline-pill active">{formatClock(effectiveDue, tz)}</span>
-              </>
-            )}
-          </div>
-        )}
+        {!activity.paused &&
+          (skippedTimes.length > 0 ||
+            activity.snoozedUntil ||
+            (settings.quietWindow.enabled && activity.quietBehavior === 'ignore')) && (
+            <div className="card-timeline">
+              {activity.snoozedUntil && <span className="timeline-pill snoozed">Adiado</span>}
+              {settings.quietWindow.enabled && activity.quietBehavior === 'ignore' && (
+                <span className="timeline-pill active">Sempre avisar</span>
+              )}
+              {skippedTimes.map((t, idx) => (
+                <span key={`${t}-${idx}`} className="timeline-pill silenced">
+                  <Moon size={11} />
+                  {t}
+                </span>
+              ))}
+              {skippedTimes.length > 0 && (
+                <>
+                  <span style={{ color: 'var(--text-muted)' }}>→</span>
+                  <span className="timeline-pill active">{formatClock(effectiveDue, tz)}</span>
+                </>
+              )}
+            </div>
+          )}
 
         {!activity.paused && (
           <div className="card-actions">

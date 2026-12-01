@@ -1,5 +1,5 @@
 export type ScheduleMode = 'fixed' | 'relative';
-export type QuietBehavior = 'skip' | 'wake';
+export type QuietBehavior = 'skip' | 'wake' | 'ignore';
 
 export interface QuietWindow {
   enabled: boolean;
@@ -119,6 +119,10 @@ export function computeNextOccurrence(input: ComputeNextInput): ComputeNextResul
   const stepMs = input.intervalMinutes * MS_PER_MINUTE;
   let candidate = firstCandidateAfter(input.from, input.anchor, input.intervalMinutes, input.mode);
   const skippedInQuiet: Date[] = [];
+
+  if (quietBehavior === 'ignore') {
+    return { nextAt: candidate, skippedInQuiet };
+  }
 
   if (quietBehavior === 'wake' && isInQuietWindow(candidate, input.quietWindow, input.timezone)) {
     skippedInQuiet.push(candidate);

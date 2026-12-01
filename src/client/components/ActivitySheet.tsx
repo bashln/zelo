@@ -256,30 +256,45 @@ export function ActivitySheet({
           {settings.quietWindow.enabled && (
             <div className="field">
               <label>Se algum alerta cair no descanso</label>
-              <div className="mode-grid">
+              <div className="segmented cols-3">
                 <button
                   type="button"
-                  className={`mode-card ${quietBehavior === 'skip' ? 'selected' : ''}`}
+                  className={`seg-btn ${quietBehavior === 'skip' ? 'selected' : ''}`}
                   onClick={() => {
                     setQuietBehavior('skip');
                     setQuietBehaviorTouched(true);
                   }}
                 >
-                  <strong>Pular no descanso</strong>
-                  <span>Segue contando em silêncio (ideal p/ 2h–6h)</span>
+                  Pular
                 </button>
                 <button
                   type="button"
-                  className={`mode-card ${quietBehavior === 'wake' ? 'selected' : ''}`}
+                  className={`seg-btn ${quietBehavior === 'wake' ? 'selected' : ''}`}
                   onClick={() => {
                     setQuietBehavior('wake');
                     setQuietBehaviorTouched(true);
                   }}
                 >
-                  <strong>Lembrar às {wakeTimeLabel}</strong>
-                  <span>Avisa assim que o descanso termina (ideal p/ 8h–12h)</span>
+                  Às {wakeTimeLabel}
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${quietBehavior === 'ignore' ? 'selected' : ''}`}
+                  onClick={() => {
+                    setQuietBehavior('ignore');
+                    setQuietBehaviorTouched(true);
+                  }}
+                >
+                  Sempre avisar
                 </button>
               </div>
+              <p style={{ margin: '6px 2px 0', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                {quietBehavior === 'skip'
+                  ? 'Segue contando em silêncio e lembra só na próxima instância acordado.'
+                  : quietBehavior === 'wake'
+                    ? `Avisa assim que o descanso termina (${wakeTimeLabel}) e segue o ciclo.`
+                    : 'Ignora o descanso e toca mesmo de madrugada (ex: antibiótico rígido).'}
+              </p>
             </div>
           )}
 
