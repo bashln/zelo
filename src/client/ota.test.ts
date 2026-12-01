@@ -28,6 +28,7 @@ describe('OTA semver and GitHub Release parser', () => {
         {
           name: 'zelo-ota-v0.2.0.zip',
           browser_download_url: 'https://github.com/bashln/zelo/releases/download/v0.2.0/zelo-ota-v0.2.0.zip',
+          digest: 'sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
         },
       ],
     };
@@ -37,6 +38,9 @@ describe('OTA semver and GitHub Release parser', () => {
     if (result.status === 'update-available') {
       expect(result.version).toBe('0.2.0');
       expect(result.zipUrl).toContain('zelo-ota-v0.2.0.zip');
+      expect(result.checksum).toBe(
+        'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
+      );
       expect(result.apkUrl).toContain('zelo-v0.2.0.apk');
     }
   });
@@ -64,13 +68,18 @@ describe('OTA semver and GitHub Release parser', () => {
     };
 
     await applyOtaUpdate(
-      { version: '0.2.0', zipUrl: 'https://example.com/zelo-ota-v0.2.0.zip' },
+      {
+        version: '0.2.0',
+        zipUrl: 'https://example.com/zelo-ota-v0.2.0.zip',
+        checksum: 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
+      },
       driver,
     );
 
     expect(driver.download).toHaveBeenCalledWith({
       url: 'https://example.com/zelo-ota-v0.2.0.zip',
       version: '0.2.0',
+      checksum: 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
     });
     expect(driver.set).toHaveBeenCalledWith({ id: 'bundle-123' });
   });

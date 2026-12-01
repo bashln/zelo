@@ -9,6 +9,7 @@ const LATEST_RELEASE_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases
 export interface GithubReleaseAsset {
   name: string;
   browser_download_url: string;
+  digest?: string | null;
 }
 
 export interface GithubReleasePayload {
@@ -21,6 +22,7 @@ export interface GithubReleasePayload {
 export interface OtaUpdateInfo {
   version: string;
   zipUrl: string;
+  checksum: string;
   apkUrl?: string;
   releaseUrl?: string;
   notes?: string;
@@ -32,7 +34,7 @@ export type OtaCheckResult =
   | { status: 'unavailable'; reason: string };
 
 export interface OtaDriver {
-  download(opts: { url: string; version: string }): Promise<{ id: string }>;
+  download(opts: { url: string; version: string; checksum: string }): Promise<{ id: string }>;
   set(opts: { id: string }): Promise<void>;
 }
 
@@ -77,11 +79,20 @@ export function parseGithubReleaseForOta(
     };
   }
 
+  const checksum = (zipAsset.digest ?? '').trim().replace(/^sha256:/i, '');
+  if (!/^[a-f0-9]{64}$/i.test(checksum)) {
+    return {
+      status: 'unavailable',
+      reason: `Versão ${latestVersion} sem assinatura SHA-256 disponível.`,
+    };
+  }
+
   return {
     status: 'update-available',
     currentVersion,
     version: latestVersion,
     zipUrl: zipAsset.browser_download_url,
+    checksum,
     apkUrl: apkAsset?.browser_download_url,
     releaseUrl: release.html_url,
     notes: release.body?.trim(),
@@ -123,8 +134,8 @@ export async function checkForOtaUpdate(currentVersion = APP_VERSION): Promise<O
 }
 
 export const capacitorOtaDriver: OtaDriver = {
-  async download({ url, version }) {
-    const bundle = await CapacitorUpdater.download({ url, version });
+  async download({ url, version, checksum }) {
+    const bundle = await CapacitorUpdater.download({ url, version, checksum });
     return { id: bundle.id };
   },
   async set({ id }) {
@@ -142,12 +153,13 @@ export async function notifyOtaAppReady(): Promise<void> {
 }
 
 export async function applyOtaUpdate(
-  update: Pick<OtaUpdateInfo, 'version' | 'zipUrl'>,
+  update: Pick<OtaUpdateInfo, 'version' | 'zipUrl' | 'checksum'>,
   driver: OtaDriver = capacitorOtaDriver,
 ): Promise<void> {
   const bundle = await driver.download({
     url: update.zipUrl,
     version: update.version,
+    checksum: update.checksum,
   });
   await driver.set({ id: bundle.id });
 }
