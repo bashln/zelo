@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Zelo — Exploração de Direções Visuais</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 24px 36px;
+    background: #141716;
+    font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
+    color: #f4f4f2;
+  }
+  .board-head {
+    max-width: 1160px;
+    margin: 0 auto 22px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .board-head h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+  .board-head span { font-size: 13px; color: #9aa39e; }
+
+  .grid {
+    max-width: 1160px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 24px;
+  }
+  .col-label {
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .col-label strong { font-size: 14px; color: #ffffff; }
+  .col-label small { font-size: 12px; color: #9aa39e; }
+
+  .phone {
+    border-radius: 34px;
+    padding: 18px 16px 20px;
+    height: 670px;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 22px 50px rgba(0,0,0,0.42);
+  }
+  .status-bar {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.65;
+    margin-bottom: 16px;
+    padding: 0 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .p-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .p-title { margin: 0; font-size: 23px; font-weight: 700; letter-spacing: -0.03em; }
+  .p-sub { margin: 2px 0 0; font-size: 12px; }
+  .quiet-pill {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 13px;
+    border-radius: 14px;
+    font-size: 12px;
+    margin-bottom: 16px;
+  }
+  .sec {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin: 8px 4px 8px;
+  }
+  .card {
+    border-radius: 20px;
+    padding: 15px;
+    margin-bottom: 12px;
+  }
+  .c-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .c-name { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+  .c-note { margin: 2px 0 0; font-size: 12px; }
+  .c-time { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+  .c-rel { font-size: 12px; font-weight: 600; }
+  .c-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 999px;
+  }
+  .c-actions {
+    display: grid;
+    grid-template-columns: 1.6fr 1fr 1fr;
+    gap: 8px;
+    margin-top: 13px;
+  }
+  .btn {
+    height: 40px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .timeline {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 12px;
+    padding-top: 10px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .dot {
+    padding: 3px 7px;
+    border-radius: 8px;
+    font-weight: 600;
+  }
+  .fab {
+    margin-top: auto;
+    align-self: flex-end;
+    height: 48px;
+    padding: 0 18px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  /* === DIREÇÃO A: LINHO & SÁLVIA === */
+  .theme-a {
+    background: #F5F2EB;
+    color: #1A2420;
+    border: 1px solid #DFD9CC;
+  }
+  .theme-a .p-sub, .theme-a .c-note, .theme-a .sec { color: #67726C; }
+  .theme-a .quiet-pill { background: #EAE7F7; color: #3D348B; }
+  .theme-a .card { background: #FFFFFF; box-shadow: 0 4px 16px rgba(26,36,32,0.06); }
+  .theme-a .card.due { border: 1.5px solid #1E6B58; }
+  .theme-a .c-rel.urgent { color: #1E6B58; }
+  .theme-a .chip { background: #F1EFE8; color: #54605A; }
+  .theme-a .chip.moon { background: #EAE7F7; color: #3D348B; }
+  .theme-a .btn.prim { background: #1E6B58; color: #FFF; }
+  .theme-a .btn.secb { background: #F3F1EA; color: #24312C; }
+  .theme-a .timeline { border-top: 1px solid #EFECE4; }
+  .theme-a .dot.off { background: #EAE7F7; color: #5C53A3; text-decoration: line-through; }
+  .theme-a .dot.on { background: #E3F3ED; color: #1E6B58; }
+  .theme-a .fab { background: #1E6B58; color: #FFF; box-shadow: 0 10px 24px rgba(30,107,88,0.28); }
+
+  /* === DIREÇÃO B: NOITE SERENA === */
+  .theme-b {
+    background: #0F1514;
+    color: #F0F5F3;
+    border: 1px solid #23302D;
+  }
+  .theme-b .p-sub, .theme-b .c-note, .theme-b .sec { color: #8A9A94; }
+  .theme-b .quiet-pill { background: rgba(129,140,248,0.14); color: #B8C0FF; border: 1px solid rgba(129,140,248,0.22); }
+  .theme-b .card { background: #18211F; border: 1px solid #263330; }
+  .theme-b .card.due { border-color: #34B395; box-shadow: 0 0 0 1px rgba(52,179,149,0.25), 0 10px 26px rgba(0,0,0,0.35); }
+  .theme-b .c-rel.urgent { color: #5CE1C0; }
+  .theme-b .chip { background: #222E2B; color: #A6B5AF; }
+  .theme-b .chip.moon { background: rgba(129,140,248,0.16); color: #B8C0FF; }
+  .theme-b .btn.prim { background: #34B395; color: #091512; }
+  .theme-b .btn.secb { background: #222E2B; color: #E2ECE8; }
+  .theme-b .timeline { border-top: 1px solid #24312E; }
+  .theme-b .dot.off { background: rgba(129,140,248,0.14); color: #A5B4FC; text-decoration: line-through; }
+  .theme-b .dot.on { background: rgba(52,179,149,0.18); color: #5CE1C0; }
+  .theme-b .fab { background: #34B395; color: #091512; box-shadow: 0 10px 24px rgba(52,179,149,0.28); }
+
+  /* === DIREÇÃO C: PAPEL & TINTA === */
+  .theme-c {
+    background: #FFFFFF;
+    color: #111111;
+    border: 1px solid #E5E5E5;
+  }
+  .theme-c .p-sub, .theme-c .c-note, .theme-c .sec { color: #666666; }
+  .theme-c .quiet-pill { background: #F4F4F5; color: #18181B; border: 1px solid #E4E4E7; }
+  .theme-c .card { background: #FAFAFA; border: 1px solid #E5E5E5; }
+  .theme-c .card.due { background: #FFFFFF; border: 2px solid #111111; }
+  .theme-c .c-rel.urgent { color: #D94E2A; }
+  .theme-c .chip { background: #EFEFEF; color: #3F3F46; }
+  .theme-c .chip.moon { background: #18181B; color: #FFFFFF; }
+  .theme-c .btn.prim { background: #D94E2A; color: #FFFFFF; }
+  .theme-c .btn.secb { background: #FFFFFF; color: #111111; border: 1px solid #D4D4D8; }
+  .theme-c .timeline { border-top: 1px solid #E5E5E5; }
+  .theme-c .dot.off { background: #F4F4F5; color: #71717A; text-decoration: line-through; }
+  .theme-c .dot.on { background: #FEECE7; color: #B83D1D; }
+  .theme-c .fab { background: #111111; color: #FFFFFF; box-shadow: 0 10px 24px rgba(0,0,0,0.22); }
+</style>
+</head>
+<body>
+  <div class="board-head">
+    <h1>Zelo — 3 Direções de Design</h1>
+    <span>Minimalista, acolhedor e óbvio para qualquer pessoa usar</span>
+  </div>
+
+  <div class="grid">
+    <!-- A -->
+    <div>
+      <div class="col-label">
+        <strong>A · Linho &amp; Sálvia</strong>
+        <small>Calmo, humano, editorial</small>
+      </div>
+      <div class="phone theme-a">
+        <div class="status-bar"><span>20:00</span><span>5G · 92%</span></div>
+        <div class="p-head">
+          <div>
+            <h2 class="p-title">Zelo</h2>
+            <p class="p-sub">Hoje · 2 rotinas ativas</p>
+          </div>
+          <div class="chip">Ajustes</div>
+        </div>
+        <div class="quiet-pill">
+          <span>🌙 <strong>Descanso</strong> 21:00 – 07:00</span>
+          <span>Editar</span>
+        </div>
+        <div class="sec">Agora</div>
+        <div class="card due">
+          <div class="c-row">
+            <div>
+              <h3 class="c-name">Tomar remédio</h3>
+              <p class="c-note">1 comprimido · A cada 4h</p>
+            </div>
+            <div style="text-align:right">
+              <div class="c-time">20:00</div>
+              <div class="c-rel urgent">Na hora</div>
+            </div>
+          </div>
+          <div class="c-actions">
+            <div class="btn prim">✓ Já fiz</div>
+            <div class="btn secb">+15 min</div>
+            <div class="btn secb">Pular</div>
+          </div>
+        </div>
+
+        <div class="sec">Depois do descanso</div>
+        <div class="card">
+          <div class="c-row">
+            <div>
+              <h3 class="c-name">Colírio</h3>
+              <p class="c-note">A cada 4h · Mesmos horários</p>
+            </div>
+            <div style="text-align:right">
+              <div class="c-time">08:00</div>
+              <div class="c-rel">amanhã</div>
+            </div>
+          </div>
+          <div class="timeline">
+            <span class="dot off">🌙 00:00</span>
+            <span class="dot off">🌙 04:00</span>
+            <span>→</span>
+            <span class="dot on">08:00</span>
+          </div>
+        </div>
+
+        <div class="fab">+ Nova rotina</div>
+      </div>
+    </div>
+
+    <!-- B -->
+    <div>
+      <div class="col-label">
+        <strong>B · Noite Serena</strong>
+        <small>Dark-first, foco noturno</small>
+      </div>
+      <div class="phone theme-b">
+        <div class="status-bar"><span>20:00</span><span>5G · 92%</span></div>
+        <div class="p-head">
+          <div>
+            <h2 class="p-title">Zelo</h2>
+            <p class="p-sub">Hoje · 2 rotinas ativas</p>
+          </div>
+          <div class="chip">Ajustes</div>
+        </div>
+        <div class="quiet-pill">
+          <span>🌙 <strong>Descanso</strong> 21:00 – 07:00</span>
+          <span>Editar</span>
+        </div>
+        <div class="sec">Agora</div>
+        <div class="card due">
+          <div class="c-row">
+            <div>
+              <h3 class="c-name">Tomar remédio</h3>
+              <p class="c-note">1 comprimido · A cada 4h</p>
+            </div>
+            <div style="text-align:right">
+              <div class="c-time">20:00</div>
+              <div class="c-rel urgent">Na hora</div>
+            </div>
+          </div>
+          <div class="c-actions">
+            <div class="btn prim">✓ Já fiz</div>
+            <div class="btn secb">+15 min</div>
+            <div class="btn secb">Pular</div>
+          </div>
+        </div>
+
+        <div class="sec">Depois do descanso</div>
+        <div class="card">
+          <div class="c-row">
+            <div>
+              <h3 class="c-name">Colírio</h3>
+              <p class="c-note">A cada 4h · Mesmos horários</p>
+            </div>
+            <div style="text-align:right">
+              <div class="c-time">08:00</div>
+              <div class="c-rel">amanhã</div>
+            </div>
+          </div>
+          <div class="timeline">
+            <span class="dot off">🌙 00:00</span>
+            <span class="dot off">🌙 04:00</span>
+            <span>→</span>
+            <span class="dot on">08:00</span>
+          </div>
+        </div>
+
+        <div class="fab">+ Nova rotina</div>
+      </div>
+    </div>
+
+    <!-- C -->
+    <div>
+      <div class="col-label">
+        <strong>C · Papel &amp; Tinta</strong>
+        <small>Suíço, alto contraste</small>
+      </div>
+      <div class="phone theme-c">
+        <div class="status-bar"><span>20:00</span><span>5G · 92%</span></div>
+        <div class="p-head">
+          <div>
+            <h2 class="p-title">Zelo</h2>
+            <p class="p-sub">Hoje · 2 rotinas ativas</p>
+          </div>
+          <div class="chip">Ajustes</div>
+        </div>
+        <div class="quiet-pill">
+          <span>🌙 <strong>Descanso</strong> 21:00 – 07:00</span>
+          <span>Editar</span>
+        </div>
+        <div class="sec">Agora</div>
+        <div class="card due">
+          <div class="c-row">
+            <div>
+              <h3 class="c-name">Tomar remédio</h3>
+              <p class="c-note">1 comprimido · A cada 4h</p>
+            </div>
+            <div style="text-align:right">
+              <div class="c-time">20:00</div>
+              <div class="c-rel urgent">Na hora</div>
+            </div>
+          </div>
+          <div class="c-actions">
+            <div class="btn prim">✓ Já fiz</div>
+            <div class="btn secb">+15 min</div>
+            <div class="btn secb">Pular</div>
+          </div>
+        </div>
+
+        <div class="sec">Depois do descanso</div>
+        <div class="card">
+          <div class="c-row">
+            <div>
+              <h3 class="c-name">Colírio</h3>
+              <p class="c-note">A cada 4h · Mesmos horários</p>
+            </div>
+            <div style="text-align:right">
+              <div class="c-time">08:00</div>
+              <div class="c-rel">amanhã</div>
+            </div>
+          </div>
+          <div class="timeline">
+            <span class="dot off">🌙 00:00</span>
+            <span class="dot off">🌙 04:00</span>
+            <span>→</span>
+            <span class="dot on">08:00</span>
+          </div>
+        </div>
+
+        <div class="fab">+ Nova rotina</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

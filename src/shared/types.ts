@@ -1,10 +1,18 @@
 import type { QuietWindow, ScheduleMode } from './scheduler.js';
 
 export type ActivityAction = 'done' | 'skipped' | 'snoozed';
+export type FontPreference = 'serif' | 'sans';
+export type ThemePreference = 'system' | 'light' | 'dark';
+
+export interface AppearanceSettings {
+  font: FontPreference;
+  theme: ThemePreference;
+}
 
 export interface Settings {
   quietWindow: QuietWindow;
   timezone: string;
+  appearance?: AppearanceSettings;
 }
 
 export interface Activity {

@@ -111,6 +111,49 @@ describe('LocalZeloStore (100% offline)', () => {
     const relDone = store.completeOrSkipActivity(rel.id, 'done', spDate('2026-12-01T13:00:00'));
     expect(relDone?.nextDueAt).toBe(spDate('2026-12-01T17:00:00').toISOString());
   });
+
+  it('defaults appearance to serif + system theme and persists changes', () => {
+    const storage = createMemoryStorage();
+    const store = new LocalZeloStore(storage, TZ);
+
+    const initial = store.getSettings();
+    expect(initial.appearance).toEqual({ font: 'serif', theme: 'system' });
+
+    store.updateSettings({
+      ...initial,
+      appearance: { font: 'sans', theme: 'dark' },
+    });
+
+    const reloaded = new LocalZeloStore(storage, TZ);
+    expect(reloaded.getSettings().appearance).toEqual({ font: 'sans', theme: 'dark' });
+  });
+
+  it('restores an activity snapshot cleanly for Undo', () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    store.updateSettings({
+      timezone: TZ,
+      quietWindow: { enabled: true, startMinute: 21 * 60, endMinute: 7 * 60 },
+      appearance: { font: 'serif', theme: 'system' },
+    });
+
+    const before = store.createActivity(
+      {
+        title: 'Tomar remédio',
+        intervalMinutes: 240,
+        mode: 'fixed',
+        firstDueAt: spDate('2026-12-01T20:00:00').toISOString(),
+      },
+      spDate('2026-12-01T19:00:00'),
+    );
+
+    const afterDone = store.completeOrSkipActivity(before.id, 'done', spDate('2026-12-01T20:00:00'));
+    expect(afterDone?.nextDueAt).toBe(spDate('2026-12-02T08:00:00').toISOString());
+
+    const restored = store.restoreActivity(before);
+    expect(restored?.nextDueAt).toBe(spDate('2026-12-01T20:00:00').toISOString());
+    expect(restored?.skippedInQuiet).toEqual([]);
+    expect(restored?.lastCompletedAt).toBeNull();
+  });
 });
 
 describe('Android LocalNotifications planner', () => {

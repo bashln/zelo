@@ -5,10 +5,16 @@ import {
 import type {
   Activity,
   ActivityEvent,
+  AppearanceSettings,
   CreateActivityInput,
   Settings,
   UpdateActivityInput,
 } from '../shared/types.js';
+
+const DEFAULT_APPEARANCE: AppearanceSettings = {
+  font: 'serif',
+  theme: 'system',
+};
 
 export interface StorageAdapter {
   getItem(key: string): string | null;
@@ -60,7 +66,13 @@ export class LocalZeloStore {
         if (parsed && parsed.version === 1 && parsed.settings && Array.isArray(parsed.activities)) {
           return {
             version: 1,
-            settings: parsed.settings,
+            settings: {
+              ...parsed.settings,
+              appearance: {
+                ...DEFAULT_APPEARANCE,
+                ...(parsed.settings.appearance ?? {}),
+              },
+            },
             activities: parsed.activities,
             events: Array.isArray(parsed.events) ? parsed.events : [],
           };
@@ -79,6 +91,7 @@ export class LocalZeloStore {
           endMinute: DEFAULT_DND_END,
         },
         timezone,
+        appearance: { ...DEFAULT_APPEARANCE },
       },
       activities: [],
       events: [],
@@ -123,7 +136,14 @@ export class LocalZeloStore {
 
     this.save({
       ...this.state,
-      settings: structuredClone(next),
+      settings: structuredClone({
+        ...next,
+        appearance: {
+          ...DEFAULT_APPEARANCE,
+          ...(this.state.settings.appearance ?? {}),
+          ...(next.appearance ?? {}),
+        },
+      }),
       activities: updatedActivities,
     });
 
@@ -360,6 +380,17 @@ export class LocalZeloStore {
     });
 
     return updated;
+  }
+
+  restoreActivity(snapshot: Activity): Activity | null {
+    const exists = this.state.activities.some((a) => a.id === snapshot.id);
+    if (!exists) return null;
+    const restored = structuredClone(snapshot);
+    this.save({
+      ...this.state,
+      activities: this.state.activities.map((a) => (a.id === snapshot.id ? restored : a)),
+    });
+    return restored;
   }
 
   listRecentEvents(limit = 30): ActivityEvent[] {

@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bell,
-  BellRing,
   Check,
-  Clock,
   Moon,
   Pause,
   Pencil,
   Play,
   Plus,
-  SkipForward,
+  Settings as SettingsIcon,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -34,7 +31,12 @@ import {
   type NativeNotificationStatus,
 } from './notifications.js';
 import { ActivitySheet } from './components/ActivitySheet.js';
-import { QuietSheet } from './components/QuietSheet.js';
+import { SettingsSheet } from './components/SettingsSheet.js';
+
+interface ToastState {
+  message: string;
+  undoSnapshot?: Activity;
+}
 
 function formatClock(iso: string, timezone: string): string {
   return new Intl.DateTimeFormat('pt-BR', {
@@ -48,11 +50,11 @@ function formatRelative(iso: string, nowMs: number): { text: string; isDue: bool
   const diffMin = Math.round((new Date(iso).getTime() - nowMs) / 60_000);
   if (diffMin <= 0) {
     const overdue = Math.abs(diffMin);
-    if (overdue < 1) return { text: 'Agora', isDue: true };
-    if (overdue < 60) return { text: `Atrasado há ${overdue} min`, isDue: true };
+    if (overdue < 1) return { text: 'Na hora', isDue: true };
+    if (overdue < 60) return { text: `Há ${overdue} min`, isDue: true };
     const h = Math.floor(overdue / 60);
     const m = overdue % 60;
-    return { text: `Atrasado há ${h}h${m ? ` ${m}m` : ''}`, isDue: true };
+    return { text: `Há ${h}h${m ? ` ${m}m` : ''}`, isDue: true };
   }
   if (diffMin < 60) return { text: `em ${diffMin} min`, isDue: false };
   const h = Math.floor(diffMin / 60);
@@ -73,16 +75,29 @@ export function App() {
   const [notifStatus, setNotifStatus] = useState<NativeNotificationStatus>(
     isNativeAndroid() ? 'prompt' : 'web-preview',
   );
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
-  const [showQuietSheet, setShowQuietSheet] = useState(false);
+  const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [editingActivity, setEditingActivity] = useState<Activity | null | undefined>(undefined);
 
-  const showToast = useCallback((message: string) => {
-    setToast(message);
-    window.setTimeout(() => {
-      setToast((current) => (current === message ? null : current));
-    }, 3400);
+  // Sync font & theme attributes on <html>
+  useEffect(() => {
+    const font = settings.appearance?.font ?? 'serif';
+    const theme = settings.appearance?.theme ?? 'system';
+    document.documentElement.dataset.font = font;
+    document.documentElement.dataset.theme = theme;
+  }, [settings.appearance]);
+
+  const showToast = useCallback((message: string, undoSnapshot?: Activity) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ message, undoSnapshot });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, undoSnapshot ? 5200 : 3200);
   }, []);
 
   const refreshAndSync = useCallback(
@@ -174,33 +189,41 @@ export function App() {
   }
 
   async function handleDone(activity: Activity) {
+    const snapshot = structuredClone(activity);
     const updated = store.completeOrSkipActivity(activity.id, 'done');
     if (updated) {
       const nextHour = formatClock(updated.nextDueAt, settings.timezone);
       if (updated.skippedInQuiet.length > 0) {
-        const skippedText = updated.skippedInQuiet
-          .map((d) => formatClock(d, settings.timezone))
-          .join(', ');
-        showToast(`Feito! Próximo às ${nextHour} (pulou ${skippedText} no silêncio)`);
+        showToast(`Feito! Você descansa — próximo às ${nextHour}`, snapshot);
       } else {
-        showToast(`Feito! Próximo lembrete às ${nextHour}.`);
+        showToast(`Feito! Próximo alerta às ${nextHour}`, snapshot);
       }
     }
     await refreshAndSync();
   }
 
   async function handleSkip(activity: Activity) {
+    const snapshot = structuredClone(activity);
     const updated = store.completeOrSkipActivity(activity.id, 'skipped');
     if (updated) {
-      showToast(`Pulado. Próximo às ${formatClock(updated.nextDueAt, settings.timezone)}.`);
+      showToast(`Pulado. Próximo às ${formatClock(updated.nextDueAt, settings.timezone)}`, snapshot);
     }
     await refreshAndSync();
   }
 
   async function handleSnooze(activity: Activity, minutes: number) {
+    const snapshot = structuredClone(activity);
     store.snoozeActivity(activity.id, minutes);
-    showToast(`Adiado por ${minutes} min.`);
+    showToast(`Adiado por ${minutes} min`, snapshot);
     await refreshAndSync();
+  }
+
+  async function handleUndo() {
+    if (!toast?.undoSnapshot) return;
+    store.restoreActivity(toast.undoSnapshot);
+    setToast(null);
+    await refreshAndSync();
+    showToast('Ação desfeita.');
   }
 
   async function handleTogglePause(activity: Activity) {
@@ -213,10 +236,10 @@ export function App() {
     const status = await requestNativeNotificationPermission();
     setNotifStatus(status);
     if (status === 'granted') {
-      showToast('Alertas locais ativados no Android!');
+      showToast('Alertas locais ativados!');
       await refreshAndSync('granted');
     } else if (status === 'denied') {
-      showToast('Permissão negada. Ative em Configurações > Apps > Zelo.');
+      showToast('Permissão negada. Libere em Configurações > Apps > Zelo.');
     }
   }
 
@@ -236,11 +259,13 @@ export function App() {
   }
 
   const tz = settings.timezone;
+  const activeCount = dueList.length + upcomingList.length;
 
   function renderCard(activity: Activity) {
     const effectiveDue = activity.snoozedUntil ?? activity.nextDueAt;
     const rel = formatRelative(effectiveDue, nowMs);
     const skippedTimes = activity.skippedInQuiet.map((iso) => formatClock(iso, tz));
+    const modeLabel = activity.mode === 'fixed' ? 'Mesmos horários' : 'Após fazer';
 
     return (
       <article
@@ -249,93 +274,108 @@ export function App() {
           activity.paused ? 'is-paused' : ''
         }`}
       >
-        <div className="card-top">
-          <div className="card-title-row">
+        <div className="card-header-row">
+          <div className="card-title-col">
             <h3 className="card-title">{activity.title}</h3>
-            {activity.notes && <p className="card-notes">{activity.notes}</p>}
+            <p className="card-sub">
+              {activity.notes ? `${activity.notes} · ` : ''}
+              A cada {formatInterval(activity.intervalMinutes)} · {modeLabel}
+            </p>
           </div>
-          <div style={{ display: 'flex', gap: 2 }}>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => handleTogglePause(activity)}
-              title={activity.paused ? 'Retomar' : 'Pausar'}
-              aria-label={activity.paused ? 'Retomar' : 'Pausar'}
-            >
-              {activity.paused ? <Play size={17} /> : <Pause size={17} />}
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setEditingActivity(activity)}
-              title="Editar"
-              aria-label="Editar"
-            >
-              <Pencil size={17} />
-            </button>
-          </div>
-        </div>
-
-        <div className="card-meta">
-          <span className="badge">
-            <Clock size={12} />
-            A cada {formatInterval(activity.intervalMinutes)}
-          </span>
-          <span className="badge">
-            {activity.mode === 'fixed' ? 'Grade fixa' : 'Após concluir'}
-          </span>
-          {activity.snoozedUntil && <span className="badge snoozed">Adiado</span>}
-          {skippedTimes.length > 0 && !activity.paused && (
-            <span className="badge quiet-skip">
-              <Moon size={12} />
-              Pulou {skippedTimes.join(', ')}
-            </span>
+          {!activity.paused ? (
+            <div className="card-time-col">
+              <div className="due-time">{formatClock(effectiveDue, tz)}</div>
+              <div className={`due-relative ${rel.isDue ? 'urgent' : ''}`}>{rel.text}</div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', gap: 2 }}>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => handleTogglePause(activity)}
+                title="Retomar"
+                aria-label="Retomar"
+              >
+                <Play size={17} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setEditingActivity(activity)}
+                title="Editar"
+                aria-label="Editar"
+              >
+                <Pencil size={17} />
+              </button>
+            </div>
           )}
         </div>
 
-        {!activity.paused && (
-          <>
-            <div className="due-block">
-              <span className="due-time">{formatClock(effectiveDue, tz)}</span>
-              <span className={`due-relative ${rel.isDue ? 'urgent' : ''}`}>{rel.text}</span>
-            </div>
+        {!activity.paused && (skippedTimes.length > 0 || activity.snoozedUntil) && (
+          <div className="card-timeline">
+            {activity.snoozedUntil && <span className="timeline-pill snoozed">Adiado</span>}
+            {skippedTimes.map((t, idx) => (
+              <span key={`${t}-${idx}`} className="timeline-pill silenced">
+                <Moon size={11} />
+                {t}
+              </span>
+            ))}
+            {skippedTimes.length > 0 && (
+              <>
+                <span style={{ color: 'var(--text-muted)' }}>→</span>
+                <span className="timeline-pill active">{formatClock(effectiveDue, tz)}</span>
+              </>
+            )}
+          </div>
+        )}
 
-            <div className="card-actions">
+        {!activity.paused && (
+          <div className="card-actions">
+            <button
+              type="button"
+              className="action-btn primary"
+              onClick={() => handleDone(activity)}
+            >
+              <Check size={16} />
+              Já fiz
+            </button>
+            <button
+              type="button"
+              className="action-btn"
+              onClick={() => handleSnooze(activity, 15)}
+              title="Adiar 15 minutos"
+            >
+              +15 min
+            </button>
+            <button
+              type="button"
+              className="action-btn"
+              onClick={() => handleSkip(activity)}
+              title="Pular esta vez"
+            >
+              Pular
+            </button>
+            <div style={{ display: 'flex', alignItems: 'center' }}>
               <button
                 type="button"
-                className="action-btn primary"
-                onClick={() => handleDone(activity)}
+                className="icon-btn"
+                onClick={() => handleTogglePause(activity)}
+                title="Pausar"
+                aria-label="Pausar"
               >
-                <Check size={17} />
-                Feito
+                <Pause size={16} />
               </button>
               <button
                 type="button"
-                className="action-btn"
-                onClick={() => handleSnooze(activity, 15)}
-                title="Adiar 15 minutos"
+                className="icon-btn"
+                onClick={() => setEditingActivity(activity)}
+                title="Editar"
+                aria-label="Editar"
               >
-                +15m
-              </button>
-              <button
-                type="button"
-                className="action-btn"
-                onClick={() => handleSnooze(activity, 30)}
-                title="Adiar 30 minutos"
-              >
-                +30m
-              </button>
-              <button
-                type="button"
-                className="action-btn"
-                onClick={() => handleSkip(activity)}
-                title="Pular esta ocorrência"
-                aria-label="Pular"
-              >
-                <SkipForward size={16} />
+                <Pencil size={16} />
               </button>
             </div>
-          </>
+          </div>
         )}
       </article>
     );
@@ -348,44 +388,42 @@ export function App() {
           <img src="/icon.svg" alt="" className="brand-mark" />
           <div>
             <h1>Zelo</h1>
-            <p>Offline · No seu ritmo</p>
+            <p>
+              {activeCount === 0
+                ? '100% offline · No seu ritmo'
+                : `Hoje · ${activeCount} ${activeCount === 1 ? 'rotina ativa' : 'rotinas ativas'}`}
+            </p>
           </div>
         </div>
 
-        <div className="header-actions">
-          {notifStatus === 'granted' && (
-            <button type="button" className="pill-btn push-ok" onClick={handleTestNotification}>
-              <BellRing size={15} />
-              Testar 5s
-            </button>
-          )}
-          {notifStatus === 'prompt' && (
-            <button type="button" className="pill-btn" onClick={handleEnableNotifications}>
-              <Bell size={15} />
-              Alertas
-            </button>
-          )}
-        </div>
+        <button
+          type="button"
+          className="pill-btn"
+          onClick={() => setShowSettingsSheet(true)}
+        >
+          <SettingsIcon size={15} />
+          Ajustes
+        </button>
       </header>
 
-      <div className={`status-strip ${quietNow ? 'quiet-now' : ''}`}>
+      <div className={`status-strip ${settings.quietWindow.enabled ? '' : 'off'}`}>
         <div className="status-strip-left">
-          <Moon size={17} />
+          <Moon size={16} />
           <div>
             {settings.quietWindow.enabled ? (
               <>
-                <strong>Não Perturbe</strong>{' '}
-                {formatMinutesOfDay(settings.quietWindow.startMinute)}–
+                <strong>Descanso</strong>{' '}
+                {formatMinutesOfDay(settings.quietWindow.startMinute)} –{' '}
                 {formatMinutesOfDay(settings.quietWindow.endMinute)}
-                {quietNow && ' · Ativo agora'}
+                {quietNow && ' · Em silêncio agora'}
               </>
             ) : (
-              <span>Não Perturbe desativado</span>
+              <span>Horário de descanso desativado</span>
             )}
           </div>
         </div>
-        <button type="button" className="link-btn" onClick={() => setShowQuietSheet(true)}>
-          Ajustar
+        <button type="button" className="link-btn" onClick={() => setShowSettingsSheet(true)}>
+          Editar
         </button>
       </div>
 
@@ -393,7 +431,7 @@ export function App() {
         <div className="push-banner">
           <div>
             <strong>Ative os alertas locais</strong>
-            <span>O Zelo funciona 100% offline usando notificações nativas do Android.</span>
+            <span>O Zelo funciona 100% offline com notificações nativas do Android.</span>
           </div>
           <button type="button" className="btn-primary-sm" onClick={handleEnableNotifications}>
             Permitir
@@ -415,8 +453,8 @@ export function App() {
           <Sparkles size={28} color="var(--primary)" />
           <h2>Comece sua primeira rotina</h2>
           <p>
-            Configure atividades a cada X horas, 100% offline. Durante o Não Perturbe, o Zelo
-            segue contando em silêncio e lembra só na próxima instância acordado.
+            Configure atividades a cada X horas, 100% offline. Durante o descanso, o Zelo segue
+            contando em silêncio e lembra só na próxima instância acordado.
           </p>
           <div className="template-row">
             <button
@@ -483,21 +521,34 @@ export function App() {
         />
       )}
 
-      {showQuietSheet && (
-        <QuietSheet
+      {showSettingsSheet && (
+        <SettingsSheet
           settings={settings}
-          onClose={() => setShowQuietSheet(false)}
+          notifStatus={notifStatus}
+          onClose={() => {
+            // Re-sync live preview back to saved settings if user closed without saving
+            document.documentElement.dataset.font = settings.appearance?.font ?? 'serif';
+            document.documentElement.dataset.theme = settings.appearance?.theme ?? 'system';
+            setShowSettingsSheet(false);
+          }}
           onSave={async (next) => {
             store.updateSettings(next);
-            showToast('Janela de Não Perturbe atualizada.');
+            showToast('Ajustes salvos.');
             await refreshAndSync();
           }}
+          onEnableNotifications={handleEnableNotifications}
+          onTestNotification={handleTestNotification}
         />
       )}
 
       {toast && (
         <div className="toast" role="status" aria-live="polite">
-          {toast}
+          <span>{toast.message}</span>
+          {toast.undoSnapshot && (
+            <button type="button" className="undo-btn" onClick={() => void handleUndo()}>
+              Desfazer
+            </button>
+          )}
         </div>
       )}
     </div>

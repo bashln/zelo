@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Zelo — Design System & 4 Telas (Serif Padrão)</title>
+<style>
+  * { box-sizing: border-box; }
+  :root {
+    --font-serif: 'Georgia', 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
+    --font-sans: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
+  }
+  body {
+    margin: 0;
+    padding: 28px 24px 36px;
+    background: #121514;
+    font-family: var(--font-sans);
+    color: #f2f2ef;
+  }
+  .board-head {
+    max-width: 1460px;
+    margin: 0 auto 22px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .board-head h1 {
+    margin: 0;
+    font-family: var(--font-serif);
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .board-head span { font-size: 13px; color: #9aa39e; }
+
+  .grid {
+    max-width: 1460px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 20px;
+  }
+  .col-label {
+    margin-bottom: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .col-label strong { font-size: 13px; color: #ffffff; }
+  .col-label small { font-size: 11px; color: #9aa39e; }
+
+  .phone {
+    border-radius: 34px;
+    padding: 16px 15px 18px;
+    height: 700px;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 22px 50px rgba(0,0,0,0.45);
+    font-family: var(--font-serif);
+  }
+  .ui-sans { font-family: var(--font-sans); }
+
+  .status-bar {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.6;
+    margin-bottom: 14px;
+    padding: 0 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .p-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .p-title { margin: 0; font-size: 27px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.05; }
+  .p-sub { margin: 3px 0 0; font-size: 12px; font-family: var(--font-sans); }
+  .quiet-pill {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 13px;
+    border-radius: 14px;
+    font-size: 12px;
+    font-family: var(--font-sans);
+    margin-bottom: 14px;
+  }
+  .sec {
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin: 8px 4px 8px;
+  }
+  .card {
+    border-radius: 20px;
+    padding: 15px;
+    margin-bottom: 12px;
+  }
+  .c-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .c-name { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+  .c-note { margin: 3px 0 0; font-size: 12px; font-family: var(--font-sans); }
+  .c-time { font-size: 25px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; }
+  .c-rel { font-size: 11.5px; font-weight: 600; font-family: var(--font-sans); margin-top: 3px; }
+  .c-actions {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr 0.9fr;
+    gap: 7px;
+    margin-top: 13px;
+    font-family: var(--font-sans);
+  }
+  .btn {
+    height: 40px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .timeline {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 12px;
+    padding-top: 10px;
+    font-size: 11px;
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+  }
+  .dot {
+    padding: 3px 7px;
+    border-radius: 8px;
+    font-weight: 600;
+  }
+  .chip {
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 6px 11px;
+    border-radius: 999px;
+  }
+  .undo-bar {
+    margin-top: auto;
+    margin-bottom: 10px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: var(--font-sans);
+    font-size: 12px;
+  }
+  .fab {
+    align-self: flex-end;
+    height: 46px;
+    padding: 0 18px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  /* Light: Linho & Sálvia */
+  .light {
+    background: #F5F2EB;
+    color: #1A2420;
+    border: 1px solid #DFD9CC;
+  }
+  .light .p-sub, .light .c-note, .light .sec { color: #67726C; }
+  .light .quiet-pill { background: #EAE7F7; color: #3D348B; }
+  .light .card { background: #FFFFFF; box-shadow: 0 4px 16px rgba(26,36,32,0.06); }
+  .light .card.due { border: 1.5px solid #1E6B58; }
+  .light .c-rel.urgent { color: #1E6B58; }
+  .light .chip { background: #EBE8DF; color: #39443F; }
+  .light .btn.prim { background: #1E6B58; color: #FFF; }
+  .light .btn.secb { background: #F3F1EA; color: #24312C; }
+  .light .timeline { border-top: 1px solid #EFECE4; }
+  .light .dot.off { background: #EAE7F7; color: #5C53A3; text-decoration: line-through; }
+  .light .dot.on { background: #E3F3ED; color: #1E6B58; }
+  .light .undo-bar { background: #1E2824; color: #F5F2EB; }
+  .light .undo-bar strong { color: #7EE2C4; }
+  .light .fab { background: #1E6B58; color: #FFF; box-shadow: 0 10px 22px rgba(30,107,88,0.28); }
+
+  /* Dark: Noite Serena */
+  .dark {
+    background: #0F1514;
+    color: #F0F5F3;
+    border: 1px solid #23302D;
+  }
+  .dark .p-sub, .dark .c-note, .dark .sec { color: #8A9A94; }
+  .dark .quiet-pill { background: rgba(129,140,248,0.14); color: #B8C0FF; border: 1px solid rgba(129,140,248,0.22); }
+  .dark .card { background: #18211F; border: 1px solid #263330; }
+  .dark .card.due { border-color: #34B395; box-shadow: 0 0 0 1px rgba(52,179,149,0.22); }
+  .dark .c-rel.urgent { color: #5CE1C0; }
+  .dark .chip { background: #222E2B; color: #C5D3CE; }
+  .dark .btn.prim { background: #34B395; color: #091512; }
+  .dark .btn.secb { background: #222E2B; color: #E2ECE8; }
+  .dark .timeline { border-top: 1px solid #24312E; }
+  .dark .dot.off { background: rgba(129,140,248,0.14); color: #A5B4FC; text-decoration: line-through; }
+  .dark .dot.on { background: rgba(52,179,149,0.18); color: #5CE1C0; }
+  .dark .fab { background: #34B395; color: #091512; box-shadow: 0 10px 22px rgba(52,179,149,0.26); }
+
+  /* Form / Settings elements */
+  .field-lbl {
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 700;
+    color: #67726C;
+    margin: 12px 0 6px;
+  }
+  .fake-input {
+    background: #FFFFFF;
+    border: 1px solid #DDD7C9;
+    border-radius: 13px;
+    padding: 11px 13px;
+    font-size: 15px;
+    color: #1A2420;
+  }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; font-family: var(--font-sans); }
+  .pill {
+    padding: 7px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: #FFFFFF;
+    border: 1px solid #DDD7C9;
+    color: #2B3631;
+  }
+  .pill.sel {
+    background: #1E6B58;
+    border-color: #1E6B58;
+    color: #FFFFFF;
+  }
+  .choice-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .choice-box {
+    background: #FFFFFF;
+    border: 1.5px solid #DDD7C9;
+    border-radius: 14px;
+    padding: 10px;
+  }
+  .choice-box.sel {
+    border-color: #1E6B58;
+    background: #E8F4EF;
+  }
+  .choice-box strong {
+    display: block;
+    font-size: 13px;
+    margin-bottom: 2px;
+  }
+  .choice-box span {
+    display: block;
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    color: #5C6862;
+    line-height: 1.3;
+  }
+  .preview-card {
+    margin-top: 12px;
+    background: #FFFFFF;
+    border: 1px solid #DDD7C9;
+    border-radius: 14px;
+    padding: 11px 12px;
+  }
+  .preview-card .lbl {
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 700;
+    color: #67726C;
+    margin-bottom: 7px;
+  }
+  .save-btn {
+    margin-top: auto;
+    height: 46px;
+    border-radius: 14px;
+    background: #1E6B58;
+    color: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    background: #EBE8DF;
+    padding: 4px;
+    border-radius: 13px;
+  }
+  .seg-item {
+    text-align: center;
+    padding: 8px 6px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #525E58;
+  }
+  .seg-item.sel {
+    background: #FFFFFF;
+    color: #1A2420;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+  }
+  .seg-3 { grid-template-columns: repeat(3, 1fr); font-family: var(--font-sans); }
+  .seg-3 .seg-item { font-size: 11.5px; }
+  .time-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .time-box {
+    background: #FFFFFF;
+    border: 1px solid #DDD7C9;
+    border-radius: 13px;
+    padding: 10px 12px;
+    text-align: center;
+  }
+  .time-box small {
+    display: block;
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    color: #67726C;
+  }
+  .time-box strong {
+    font-size: 20px;
+    font-variant-numeric: tabular-nums;
+  }
+</style>
+</head>
+<body>
+  <div class="board-head">
+    <h1>Zelo — Design System &amp; Fluxo Completo</h1>
+    <span>Linho &amp; Sálvia (claro) + Noite Serena (escuro) · Fonte Serif padrão com opção Sans</span>
+  </div>
+
+  <div class="grid">
+    <!-- 1. Início Claro -->
+    <div>
+      <div class="col-label">
+        <strong>1 · Início (Claro · Serif)</strong>
+        <small>Hierarquia calma + Undo</small>
+      </div>
+      <div class="phone light">
+        <div class="status-bar"><span>20:00</span><span>Offline · 92%</span></div>
+        <div class="p-head">
+          <div>
+            <h2 class="p-title">Zelo</h2>
+            <p class="p-sub">Hoje · 2 rotinas ativas</p>
+          </div>
+          <div class="chip">Ajustes</div>
+        </div>
+        <div class="quiet-pill">
+          <span>🌙 <strong>Descanso</strong> 21:00 – 07:00</span>
+          <span>Editar</span>
+        </div>
+        <div class="sec">Agora</div>
+        <div class="card due">
+          <div class="c-row">
+            <div>
+              <h3 class="c-name">Tomar remédio</h3>
+              <p class="c-note">1 comprimido · A cada 4h</p>
+            </div>
+            <div style="text-align:right">
+              <div class="c-time">20:00</div>
+              <div class="c-rel urgent">Na hora</div>
+            </div>
+          </div>
+          <div class="c-actions">
+            <div class="btn prim">✓ Já fiz</div>
+            <div class="btn secb">+15 min</div>
+            <div class="btn secb">Pular</div>
+          </div>
+        </div>
+
+        <div class="sec">Depois do descanso</div>
+        <div class="card">
+          <div class="c-row">
+            <div>
+              <h3 class="c-name">Colírio</h3>
+              <p class="c-note">A cada 4h · Mesmos horários</p>
+            </div>
+            <div style="text-align:right">
+              <div class="c-time">08:00</div>
+              <div class="c-rel">amanhã</div>
+            </div>
+          </div>
+          <div class="timeline">
+            <span class="dot off">🌙 00:00</span>
+            <span class="dot off">🌙 04:00</span>
+            <span>→</span>
+            <span class="dot on">08:00</span>
+          </div>
+        </div>
+
+        <div class="undo-bar">
+          <span>Feito! Próximo às 08:00</span>
+          <strong>Desfazer</strong>
+        </div>
+        <div class="fab">+ Nova rotina</div>
+      </div>
+    </div>
+
+    <!-- 2. Início Escuro -->
+    <div>
+      <div class="col-label">
+        <strong>2 · Início (Escuro · Serif)</strong>
+        <small>Confortável à noite</small>
+      </div>
+      <div class="phone dark">
+        <div class="status-bar"><span>20:00</span><span>Offline · 92%</span></div>
+        <div class="p-head">
+          <div>
+            <h2 class="p-title">Zelo</h2>
+            <p class="p-sub">Hoje · 2 rotinas ativas</p>
+          </div>
+          <div class="chip">Ajustes</div>
+        </div>
+        <div class="quiet-pill">
+          <span>🌙 <strong>Descanso</strong> 21:00 – 07:00</span>
+          <span>Editar</span>
+        </div>
+        <div class="sec">Agora</div>
+        <div class="card due">
+          <div class="c-row">
+            <div>
+              <h3 class="c-name">Tomar remédio</h3>
+              <p class="c-note">1 comprimido · A cada 4h</p>
+            </div>
+            <div style="text-align:right">
+              <div class="c-time">20:00</div>
+              <div class="c-rel urgent">Na hora</div>
+            </div>
+          </div>
+          <div class="c-actions">
+            <div class="btn prim">✓ Já fiz</div>
+            <div class="btn secb">+15 min</div>
+            <div class="btn secb">Pular</div>
+          </div>
+        </div>
+
+        <div class="sec">Depois do descanso</div>
+        <div class="card">
+          <div class="c-row">
+            <div>
+              <h3 class="c-name">Colírio</h3>
+              <p class="c-note">A cada 4h · Mesmos horários</p>
+            </div>
+            <div style="text-align:right">
+              <div class="c-time">08:00</div>
+              <div class="c-rel">amanhã</div>
+            </div>
+          </div>
+          <div class="timeline">
+            <span class="dot off">🌙 00:00</span>
+            <span class="dot off">🌙 04:00</span>
+            <span>→</span>
+            <span class="dot on">08:00</span>
+          </div>
+        </div>
+
+        <div class="fab" style="margin-top:auto">+ Nova rotina</div>
+      </div>
+    </div>
+
+    <!-- 3. Nova Rotina -->
+    <div>
+      <div class="col-label">
+        <strong>3 · Criar Rotina</strong>
+        <small>Linguagem simples + prévia</small>
+      </div>
+      <div class="phone light">
+        <div class="status-bar"><span>20:00</span><span>Offline · 92%</span></div>
+        <div class="p-head" style="margin-bottom:8px">
+          <h2 class="p-title" style="font-size:22px">Nova rotina</h2>
+          <div class="chip">Fechar</div>
+        </div>
+
+        <div class="field-lbl">O que você quer lembrar?</div>
+        <div class="fake-input">Tomar remédio</div>
+
+        <div class="field-lbl">Repetir a cada</div>
+        <div class="pills">
+          <span class="pill">2h</span>
+          <span class="pill sel">4h</span>
+          <span class="pill">6h</span>
+          <span class="pill">8h</span>
+          <span class="pill">12h</span>
+          <span class="pill">Outro</span>
+        </div>
+
+        <div class="field-lbl">Se você atrasar um pouco</div>
+        <div class="choice-grid">
+          <div class="choice-box sel">
+            <strong>Mesmos horários</strong>
+            <span>Mantém 08h, 12h, 16h, 20h</span>
+          </div>
+          <div class="choice-box">
+            <strong>Contar após fazer</strong>
+            <span>+4h a partir de quando marcar Já fiz</span>
+          </div>
+        </div>
+
+        <div class="preview-card">
+          <div class="lbl">Como vão ficar seus alertas</div>
+          <div class="timeline" style="margin-top:0;padding-top:0;border:none">
+            <span class="dot on">20:00</span>
+            <span class="dot off">🌙 00:00</span>
+            <span class="dot off">🌙 04:00</span>
+            <span class="dot on">08:00</span>
+            <span class="dot on">12:00</span>
+          </div>
+        </div>
+
+        <div class="save-btn">Criar rotina</div>
+      </div>
+    </div>
+
+    <!-- 4. Ajustes & Descanso -->
+    <div>
+      <div class="col-label">
+        <strong>4 · Ajustes &amp; Descanso</strong>
+        <small>Serif/Sans + Tema + Alerta</small>
+      </div>
+      <div class="phone light">
+        <div class="status-bar"><span>20:00</span><span>Offline · 92%</span></div>
+        <div class="p-head" style="margin-bottom:8px">
+          <h2 class="p-title" style="font-size:22px">Ajustes</h2>
+          <div class="chip">Voltar</div>
+        </div>
+
+        <div class="field-lbl">Horário de descanso (silêncio)</div>
+        <div class="time-pair">
+          <div class="time-box">
+            <small>Começa</small>
+            <strong>21:00</strong>
+          </div>
+          <div class="time-box">
+            <small>Termina</small>
+            <strong>07:00</strong>
+          </div>
+        </div>
+        <div class="pills" style="margin-top:8px">
+          <span class="pill sel">21h – 07h</span>
+          <span class="pill">22h – 07h</span>
+          <span class="pill">23h – 08h</span>
+        </div>
+
+        <div class="field-lbl" style="margin-top:16px">Fonte do aplicativo</div>
+        <div class="seg">
+          <div class="seg-item sel" style="font-family:var(--font-serif)">Aa · Serif</div>
+          <div class="seg-item" style="font-family:var(--font-sans)">Aa · Sans</div>
+        </div>
+
+        <div class="field-lbl" style="margin-top:16px">Tema visual</div>
+        <div class="seg seg-3">
+          <div class="seg-item sel">Automático</div>
+          <div class="seg-item">Claro</div>
+          <div class="seg-item">Escuro</div>
+        </div>
+
+        <div class="preview-card" style="margin-top:16px">
+          <div class="lbl">Alertas no Android</div>
+          <div class="ui-sans" style="font-size:12px;color:#1E6B58;font-weight:600;margin-bottom:8px">
+            ● Notificações locais ativas (100% offline)
+          </div>
+          <div class="btn secb ui-sans" style="height:36px">Testar alerta em 5s</div>
+        </div>
+
+        <div class="save-btn">Salvar ajustes</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

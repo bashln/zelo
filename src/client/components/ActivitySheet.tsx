@@ -51,6 +51,9 @@ export function ActivitySheet({
   const [title, setTitle] = useState(initial?.title ?? '');
   const [notes, setNotes] = useState(initial?.notes ?? '');
   const [intervalMinutes, setIntervalMinutes] = useState(initial?.intervalMinutes ?? 240);
+  const [showCustomInterval, setShowCustomInterval] = useState(
+    Boolean(initial && !PRESETS.some((p) => p.minutes === initial.intervalMinutes)),
+  );
   const [mode, setMode] = useState<ScheduleMode>(initial?.mode ?? 'fixed');
   const [useCustomStart, setUseCustomStart] = useState(Boolean(initial));
   const [startLocal, setStartLocal] = useState(() =>
@@ -81,7 +84,7 @@ export function ActivitySheet({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) {
-      setError('Dê um nome para a atividade.');
+      setError('Dê um nome para a rotina.');
       return;
     }
     if (intervalMinutes < 5) {
@@ -133,7 +136,7 @@ export function ActivitySheet({
             <input
               id="activity-title"
               className="input"
-              placeholder="Ex: Tomar remédio, Beber água, Alongar..."
+              placeholder="Ex: Tomar remédio, Beber água, Colírio..."
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               autoFocus
@@ -144,7 +147,7 @@ export function ActivitySheet({
             <label htmlFor="activity-notes">Detalhe opcional</label>
             <input
               id="activity-notes"
-              className="input"
+              className="input ui-font"
               placeholder="Ex: 1 comprimido após comer"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
@@ -158,73 +161,87 @@ export function ActivitySheet({
                 <button
                   key={p.minutes}
                   type="button"
-                  className={`preset-btn ${intervalMinutes === p.minutes ? 'selected' : ''}`}
-                  onClick={() => setIntervalMinutes(p.minutes)}
+                  className={`preset-btn ${
+                    !showCustomInterval && intervalMinutes === p.minutes ? 'selected' : ''
+                  }`}
+                  onClick={() => {
+                    setIntervalMinutes(p.minutes);
+                    setShowCustomInterval(false);
+                  }}
                 >
                   {p.label}
                 </button>
               ))}
+              <button
+                type="button"
+                className={`preset-btn ${showCustomInterval ? 'selected' : ''}`}
+                onClick={() => setShowCustomInterval((prev) => !prev)}
+              >
+                Outro
+              </button>
             </div>
-            <div className="custom-interval">
-              <div>
-                <label htmlFor="interval-hours">Horas</label>
-                <input
-                  id="interval-hours"
-                  type="number"
-                  min={0}
-                  max={168}
-                  className="input"
-                  value={hours}
-                  onChange={(e) => {
-                    const h = Math.max(0, Number(e.target.value) || 0);
-                    setIntervalMinutes(Math.max(5, h * 60 + mins));
-                  }}
-                />
+            {showCustomInterval && (
+              <div className="custom-interval">
+                <div>
+                  <label htmlFor="interval-hours">Horas</label>
+                  <input
+                    id="interval-hours"
+                    type="number"
+                    min={0}
+                    max={168}
+                    className="input ui-font"
+                    value={hours}
+                    onChange={(e) => {
+                      const h = Math.max(0, Number(e.target.value) || 0);
+                      setIntervalMinutes(Math.max(5, h * 60 + mins));
+                    }}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="interval-mins">Minutos</label>
+                  <input
+                    id="interval-mins"
+                    type="number"
+                    min={0}
+                    max={59}
+                    step={5}
+                    className="input ui-font"
+                    value={mins}
+                    onChange={(e) => {
+                      const m = Math.max(0, Math.min(59, Number(e.target.value) || 0));
+                      setIntervalMinutes(Math.max(5, hours * 60 + m));
+                    }}
+                  />
+                </div>
               </div>
-              <div>
-                <label htmlFor="interval-mins">Minutos</label>
-                <input
-                  id="interval-mins"
-                  type="number"
-                  min={0}
-                  max={59}
-                  step={5}
-                  className="input"
-                  value={mins}
-                  onChange={(e) => {
-                    const m = Math.max(0, Math.min(59, Number(e.target.value) || 0));
-                    setIntervalMinutes(Math.max(5, hours * 60 + m));
-                  }}
-                />
-              </div>
-            </div>
+            )}
           </div>
 
           <div className="field">
-            <label>Se você atrasar uma ocorrência</label>
+            <label>Se você atrasar um pouco</label>
             <div className="mode-grid">
               <button
                 type="button"
                 className={`mode-card ${mode === 'fixed' ? 'selected' : ''}`}
                 onClick={() => setMode('fixed')}
               >
-                <strong>Grade fixa</strong>
-                <span>Mantém os horários (ex: 08h, 12h, 16h, 20h)</span>
+                <strong>Mesmos horários</strong>
+                <span>Mantém 08h, 12h, 16h, 20h</span>
               </button>
               <button
                 type="button"
                 className={`mode-card ${mode === 'relative' ? 'selected' : ''}`}
                 onClick={() => setMode('relative')}
               >
-                <strong>Após concluir</strong>
-                <span>Conta o intervalo a partir de quando marcar Feito</span>
+                <strong>Contar após fazer</strong>
+                <span>Conta {formatInterval(intervalMinutes)} depois de marcar Já fiz</span>
               </button>
             </div>
           </div>
 
           <div className="field">
             <label className="toggle-row" style={{ marginBottom: useCustomStart ? 8 : 0 }}>
-              <span>Definir horário do próximo lembrete</span>
+              <span>Escolher horário do próximo alerta</span>
               <input
                 type="checkbox"
                 checked={useCustomStart}
@@ -234,7 +251,7 @@ export function ActivitySheet({
             {useCustomStart && (
               <input
                 type="datetime-local"
-                className="input"
+                className="input ui-font"
                 value={startLocal}
                 onChange={(e) => setStartLocal(e.target.value)}
               />
@@ -244,7 +261,7 @@ export function ActivitySheet({
           <div className="preview-box">
             <div className="preview-title">
               <Clock size={14} />
-              <span>Prévia dos próximos horários</span>
+              <span>Como vão ficar seus alertas</span>
             </div>
             <div className="preview-slots">
               {previewSlots.map((slot, idx) => (
@@ -253,8 +270,8 @@ export function ActivitySheet({
                   className={`preview-slot ${slot.silenced ? 'silenced' : ''}`}
                   title={
                     slot.silenced
-                      ? 'Cai no Não Perturbe (contado em silêncio)'
-                      : 'Lembrete ativo'
+                      ? 'Cai no horário de descanso (contado em silêncio)'
+                      : 'Alerta ativo'
                   }
                 >
                   {slot.silenced && <Moon size={12} />}
