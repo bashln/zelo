@@ -1,0 +1,372 @@
+import {
+  computeNextOccurrence,
+  isInQuietWindow,
+} from '../shared/scheduler.js';
+import type {
+  Activity,
+  ActivityEvent,
+  CreateActivityInput,
+  Settings,
+  UpdateActivityInput,
+} from '../shared/types.js';
+
+export interface StorageAdapter {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+interface PersistedState {
+  version: 1;
+  settings: Settings;
+  activities: Activity[];
+  events: ActivityEvent[];
+}
+
+const STORAGE_KEY = 'zelo:state:v1';
+const DEFAULT_DND_START = 21 * 60;
+const DEFAULT_DND_END = 7 * 60;
+const MAX_EVENTS = 100;
+
+function makeId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `zelo-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function defaultTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
+  } catch {
+    return 'America/Sao_Paulo';
+  }
+}
+
+export class LocalZeloStore {
+  private state: PersistedState;
+
+  constructor(
+    private readonly storage: StorageAdapter,
+    timezone = defaultTimezone(),
+  ) {
+    this.state = this.load(timezone);
+  }
+
+  private load(timezone: string): PersistedState {
+    const raw = this.storage.getItem(STORAGE_KEY);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as PersistedState;
+        if (parsed && parsed.version === 1 && parsed.settings && Array.isArray(parsed.activities)) {
+          return {
+            version: 1,
+            settings: parsed.settings,
+            activities: parsed.activities,
+            events: Array.isArray(parsed.events) ? parsed.events : [],
+          };
+        }
+      } catch {
+        // Corrupt local storage falls back to clean defaults
+      }
+    }
+
+    const initial: PersistedState = {
+      version: 1,
+      settings: {
+        quietWindow: {
+          enabled: true,
+          startMinute: DEFAULT_DND_START,
+          endMinute: DEFAULT_DND_END,
+        },
+        timezone,
+      },
+      activities: [],
+      events: [],
+    };
+    this.save(initial);
+    return initial;
+  }
+
+  private save(nextState = this.state): void {
+    this.state = nextState;
+    this.storage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+  }
+
+  getSettings(): Settings {
+    return structuredClone(this.state.settings);
+  }
+
+  updateSettings(next: Settings, now = new Date()): Settings {
+    const updatedActivities = this.state.activities.map((activity) => {
+      if (activity.paused) return activity;
+      const dueDate = new Date(activity.nextDueAt);
+      if (!isInQuietWindow(dueDate, next.quietWindow, next.timezone)) {
+        return activity;
+      }
+
+      const res = computeNextOccurrence({
+        from: new Date(dueDate.getTime() - 1000),
+        anchor: new Date(activity.anchorAt),
+        intervalMinutes: activity.intervalMinutes,
+        mode: activity.mode,
+        quietWindow: next.quietWindow,
+        timezone: next.timezone,
+      });
+
+      return {
+        ...activity,
+        nextDueAt: res.nextAt.toISOString(),
+        skippedInQuiet: res.skippedInQuiet.map((d) => d.toISOString()),
+        updatedAt: now.toISOString(),
+      };
+    });
+
+    this.save({
+      ...this.state,
+      settings: structuredClone(next),
+      activities: updatedActivities,
+    });
+
+    return this.getSettings();
+  }
+
+  listActivities(): Activity[] {
+    return [...this.state.activities].sort((a, b) => {
+      if (a.paused !== b.paused) return a.paused ? 1 : -1;
+      const aTime = new Date(a.snoozedUntil ?? a.nextDueAt).getTime();
+      const bTime = new Date(b.snoozedUntil ?? b.nextDueAt).getTime();
+      return aTime - bTime;
+    });
+  }
+
+  getActivity(id: string): Activity | null {
+    return this.state.activities.find((a) => a.id === id) ?? null;
+  }
+
+  createActivity(input: CreateActivityInput, now = new Date()): Activity {
+    const { quietWindow, timezone } = this.state.settings;
+    const nowIso = now.toISOString();
+
+    let anchor: Date;
+    let nextAt: Date;
+    let skippedInQuiet: Date[] = [];
+
+    if (input.firstDueAt) {
+      const requested = new Date(input.firstDueAt);
+      anchor = requested;
+      if (isInQuietWindow(requested, quietWindow, timezone)) {
+        const res = computeNextOccurrence({
+          from: new Date(requested.getTime() - 1000),
+          anchor: requested,
+          intervalMinutes: input.intervalMinutes,
+          mode: input.mode,
+          quietWindow,
+          timezone,
+        });
+        nextAt = res.nextAt;
+        skippedInQuiet = res.skippedInQuiet;
+      } else {
+        nextAt = requested;
+      }
+    } else {
+      anchor = now;
+      const res = computeNextOccurrence({
+        from: now,
+        anchor: now,
+        intervalMinutes: input.intervalMinutes,
+        mode: input.mode,
+        quietWindow,
+        timezone,
+      });
+      nextAt = res.nextAt;
+      skippedInQuiet = res.skippedInQuiet;
+    }
+
+    const created: Activity = {
+      id: makeId(),
+      title: input.title.trim(),
+      notes: (input.notes ?? '').trim(),
+      intervalMinutes: Math.round(input.intervalMinutes),
+      mode: input.mode,
+      anchorAt: anchor.toISOString(),
+      nextDueAt: nextAt.toISOString(),
+      snoozedUntil: null,
+      paused: false,
+      skippedInQuiet: skippedInQuiet.map((d) => d.toISOString()),
+      lastCompletedAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    this.save({
+      ...this.state,
+      activities: [...this.state.activities, created],
+    });
+
+    return created;
+  }
+
+  updateActivity(id: string, input: UpdateActivityInput, now = new Date()): Activity | null {
+    const existing = this.getActivity(id);
+    if (!existing) return null;
+
+    const { quietWindow, timezone } = this.state.settings;
+    const title = input.title !== undefined ? input.title.trim() : existing.title;
+    const notes = input.notes !== undefined ? input.notes.trim() : existing.notes;
+    const intervalMinutes = input.intervalMinutes ?? existing.intervalMinutes;
+    const mode = input.mode ?? existing.mode;
+    const paused = input.paused !== undefined ? input.paused : existing.paused;
+
+    let anchorAt = existing.anchorAt;
+    let nextDueAt = existing.nextDueAt;
+    let skippedInQuiet = existing.skippedInQuiet;
+    let snoozedUntil = existing.snoozedUntil;
+
+    if (input.firstDueAt) {
+      const requested = new Date(input.firstDueAt);
+      anchorAt = requested.toISOString();
+      snoozedUntil = null;
+      if (isInQuietWindow(requested, quietWindow, timezone)) {
+        const res = computeNextOccurrence({
+          from: new Date(requested.getTime() - 1000),
+          anchor: requested,
+          intervalMinutes,
+          mode,
+          quietWindow,
+          timezone,
+        });
+        nextDueAt = res.nextAt.toISOString();
+        skippedInQuiet = res.skippedInQuiet.map((d) => d.toISOString());
+      } else {
+        nextDueAt = requested.toISOString();
+        skippedInQuiet = [];
+      }
+    } else if (input.intervalMinutes !== undefined || input.mode !== undefined) {
+      const res = computeNextOccurrence({
+        from: now,
+        anchor: new Date(anchorAt),
+        intervalMinutes,
+        mode,
+        quietWindow,
+        timezone,
+      });
+      nextDueAt = res.nextAt.toISOString();
+      skippedInQuiet = res.skippedInQuiet.map((d) => d.toISOString());
+      snoozedUntil = null;
+    }
+
+    const updated: Activity = {
+      ...existing,
+      title,
+      notes,
+      intervalMinutes,
+      mode,
+      anchorAt,
+      nextDueAt,
+      snoozedUntil,
+      paused,
+      skippedInQuiet,
+      updatedAt: now.toISOString(),
+    };
+
+    this.save({
+      ...this.state,
+      activities: this.state.activities.map((a) => (a.id === id ? updated : a)),
+    });
+
+    return updated;
+  }
+
+  deleteActivity(id: string): boolean {
+    const nextList = this.state.activities.filter((a) => a.id !== id);
+    if (nextList.length === this.state.activities.length) return false;
+    this.save({
+      ...this.state,
+      activities: nextList,
+    });
+    return true;
+  }
+
+  completeOrSkipActivity(id: string, action: 'done' | 'skipped', now = new Date()): Activity | null {
+    const existing = this.getActivity(id);
+    if (!existing) return null;
+
+    const { quietWindow, timezone } = this.state.settings;
+    const scheduledFor = existing.snoozedUntil ?? existing.nextDueAt;
+    const nowIso = now.toISOString();
+
+    const res = computeNextOccurrence({
+      from: now,
+      anchor: new Date(existing.anchorAt),
+      intervalMinutes: existing.intervalMinutes,
+      mode: existing.mode,
+      quietWindow,
+      timezone,
+    });
+
+    const updated: Activity = {
+      ...existing,
+      anchorAt: existing.mode === 'relative' ? nowIso : existing.anchorAt,
+      nextDueAt: res.nextAt.toISOString(),
+      snoozedUntil: null,
+      skippedInQuiet: res.skippedInQuiet.map((d) => d.toISOString()),
+      lastCompletedAt: action === 'done' ? nowIso : existing.lastCompletedAt,
+      updatedAt: nowIso,
+    };
+
+    const event: ActivityEvent = {
+      id: makeId(),
+      activityId: id,
+      action,
+      scheduledFor,
+      actedAt: nowIso,
+    };
+
+    this.save({
+      ...this.state,
+      activities: this.state.activities.map((a) => (a.id === id ? updated : a)),
+      events: [event, ...this.state.events].slice(0, MAX_EVENTS),
+    });
+
+    return updated;
+  }
+
+  snoozeActivity(id: string, minutes: number, now = new Date()): Activity | null {
+    const existing = this.getActivity(id);
+    if (!existing) return null;
+
+    const scheduledFor = existing.snoozedUntil ?? existing.nextDueAt;
+    const snoozedUntil = new Date(now.getTime() + minutes * 60_000).toISOString();
+    const nowIso = now.toISOString();
+
+    const updated: Activity = {
+      ...existing,
+      snoozedUntil,
+      updatedAt: nowIso,
+    };
+
+    const event: ActivityEvent = {
+      id: makeId(),
+      activityId: id,
+      action: 'snoozed',
+      scheduledFor,
+      actedAt: nowIso,
+    };
+
+    this.save({
+      ...this.state,
+      activities: this.state.activities.map((a) => (a.id === id ? updated : a)),
+      events: [event, ...this.state.events].slice(0, MAX_EVENTS),
+    });
+
+    return updated;
+  }
+
+  listRecentEvents(limit = 30): ActivityEvent[] {
+    return this.state.events.slice(0, limit);
+  }
+}
+
+export function createBrowserStore(): LocalZeloStore {
+  return new LocalZeloStore(window.localStorage);
+}

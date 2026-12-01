@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   BellRing,
@@ -23,12 +23,16 @@ import type {
   Settings,
   UpdateActivityInput,
 } from '../shared/types.js';
+import { createBrowserStore, type LocalZeloStore } from './localStore.js';
 import {
-  api,
-  detectPushState,
-  enablePushNotifications,
-  type PushSupportState,
-} from './api.js';
+  capacitorNotificationDriver,
+  initNativeNotifications,
+  isNativeAndroid,
+  requestNativeNotificationPermission,
+  scheduleTestLocalNotification,
+  syncLocalNotifications,
+  type NativeNotificationStatus,
+} from './notifications.js';
 import { ActivitySheet } from './components/ActivitySheet.js';
 import { QuietSheet } from './components/QuietSheet.js';
 
@@ -57,12 +61,18 @@ function formatRelative(iso: string, nowMs: number): { text: string; isDue: bool
 }
 
 export function App() {
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [activities, setActivities] = useState<Activity[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const storeRef = useRef<LocalZeloStore | null>(null);
+  if (!storeRef.current) {
+    storeRef.current = createBrowserStore();
+  }
+  const store = storeRef.current;
+
+  const [settings, setSettings] = useState<Settings>(() => store.getSettings());
+  const [activities, setActivities] = useState<Activity[]>(() => store.listActivities());
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [pushState, setPushState] = useState<PushSupportState>('prompt');
+  const [notifStatus, setNotifStatus] = useState<NativeNotificationStatus>(
+    isNativeAndroid() ? 'prompt' : 'web-preview',
+  );
   const [toast, setToast] = useState<string | null>(null);
 
   const [showQuietSheet, setShowQuietSheet] = useState(false);
@@ -75,51 +85,57 @@ export function App() {
     }, 3400);
   }, []);
 
-  const loadData = useCallback(async () => {
-    try {
-      const [s, list] = await Promise.all([api.getSettings(), api.listActivities()]);
-      setSettings(s);
-      setActivities(list);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao conectar com o Zelo.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const refreshAndSync = useCallback(
+    async (statusOverride?: NativeNotificationStatus) => {
+      const nextSettings = store.getSettings();
+      const nextList = store.listActivities();
+      setSettings(nextSettings);
+      setActivities(nextList);
+
+      const effectiveStatus = statusOverride ?? notifStatus;
+      if (isNativeAndroid() && effectiveStatus === 'granted') {
+        try {
+          await syncLocalNotifications(nextList, capacitorNotificationDriver);
+        } catch (err) {
+          console.error('[zelo] failed to sync local notifications:', err);
+        }
+      }
+    },
+    [notifStatus, store],
+  );
 
   useEffect(() => {
-    void loadData();
-    void detectPushState().then(setPushState);
+    let active = true;
+    void initNativeNotifications((activityId, actionId) => {
+      if (actionId === 'done') {
+        store.completeOrSkipActivity(activityId, 'done');
+      } else if (actionId === 'snooze_15') {
+        store.snoozeActivity(activityId, 15);
+      }
+      void refreshAndSync('granted');
+    }).then((status) => {
+      if (!active) return;
+      setNotifStatus(status);
+      if (status === 'granted') {
+        void syncLocalNotifications(store.listActivities(), capacitorNotificationDriver);
+      }
+    });
 
     const tick = window.setInterval(() => setNowMs(Date.now()), 30_000);
-
-    // Sync automatically when user taps Done/Snooze from Android notification
-    let channel: BroadcastChannel | null = null;
-    if ('BroadcastChannel' in window) {
-      channel = new BroadcastChannel('zelo-sync');
-      channel.onmessage = () => {
-        void loadData();
-      };
-    }
-
-    const onFocus = () => {
-      setNowMs(Date.now());
-      void loadData();
-    };
+    const onFocus = () => setNowMs(Date.now());
     window.addEventListener('focus', onFocus);
 
     return () => {
+      active = false;
       window.clearInterval(tick);
       window.removeEventListener('focus', onFocus);
-      channel?.close();
     };
-  }, [loadData]);
+  }, [refreshAndSync, store]);
 
-  const quietNow = useMemo(() => {
-    if (!settings) return false;
-    return isInQuietWindow(new Date(nowMs), settings.quietWindow, settings.timezone);
-  }, [nowMs, settings]);
+  const quietNow = useMemo(
+    () => isInQuietWindow(new Date(nowMs), settings.quietWindow, settings.timezone),
+    [nowMs, settings],
+  );
 
   const { dueList, upcomingList, pausedList } = useMemo(() => {
     const due: Activity[] = [];
@@ -142,79 +158,84 @@ export function App() {
     id?: string,
   ) {
     if (id) {
-      await api.updateActivity(id, payload as UpdateActivityInput);
+      store.updateActivity(id, payload as UpdateActivityInput);
       showToast('Rotina atualizada.');
     } else {
-      await api.createActivity(payload as CreateActivityInput);
+      store.createActivity(payload as CreateActivityInput);
       showToast('Rotina criada!');
     }
-    await loadData();
+    await refreshAndSync();
   }
 
   async function handleDeleteActivity(id: string) {
-    await api.deleteActivity(id);
+    store.deleteActivity(id);
     showToast('Rotina removida.');
-    await loadData();
+    await refreshAndSync();
   }
 
   async function handleDone(activity: Activity) {
-    const updated = await api.markDone(activity.id);
-    const tz = settings?.timezone ?? 'America/Sao_Paulo';
-    const nextHour = formatClock(updated.nextDueAt, tz);
-    if (updated.skippedInQuiet.length > 0) {
-      const skippedText = updated.skippedInQuiet.map((d) => formatClock(d, tz)).join(', ');
-      showToast(`Feito! Próximo às ${nextHour} (pulou ${skippedText} no silêncio)`);
-    } else {
-      showToast(`Feito! Próximo lembrete às ${nextHour}.`);
+    const updated = store.completeOrSkipActivity(activity.id, 'done');
+    if (updated) {
+      const nextHour = formatClock(updated.nextDueAt, settings.timezone);
+      if (updated.skippedInQuiet.length > 0) {
+        const skippedText = updated.skippedInQuiet
+          .map((d) => formatClock(d, settings.timezone))
+          .join(', ');
+        showToast(`Feito! Próximo às ${nextHour} (pulou ${skippedText} no silêncio)`);
+      } else {
+        showToast(`Feito! Próximo lembrete às ${nextHour}.`);
+      }
     }
-    await loadData();
+    await refreshAndSync();
   }
 
   async function handleSkip(activity: Activity) {
-    const updated = await api.skipActivity(activity.id);
-    const tz = settings?.timezone ?? 'America/Sao_Paulo';
-    showToast(`Pulado. Próximo às ${formatClock(updated.nextDueAt, tz)}.`);
-    await loadData();
+    const updated = store.completeOrSkipActivity(activity.id, 'skipped');
+    if (updated) {
+      showToast(`Pulado. Próximo às ${formatClock(updated.nextDueAt, settings.timezone)}.`);
+    }
+    await refreshAndSync();
   }
 
   async function handleSnooze(activity: Activity, minutes: number) {
-    await api.snoozeActivity(activity.id, minutes);
+    store.snoozeActivity(activity.id, minutes);
     showToast(`Adiado por ${minutes} min.`);
-    await loadData();
+    await refreshAndSync();
   }
 
   async function handleTogglePause(activity: Activity) {
-    await api.updateActivity(activity.id, { paused: !activity.paused });
+    store.updateActivity(activity.id, { paused: !activity.paused });
     showToast(activity.paused ? 'Rotina retomada.' : 'Rotina pausada.');
-    await loadData();
+    await refreshAndSync();
   }
 
-  async function handleEnablePush() {
-    try {
-      await enablePushNotifications();
-      setPushState('subscribed');
-      showToast('Notificações ativadas neste dispositivo!');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Não foi possível ativar notificações.');
+  async function handleEnableNotifications() {
+    const status = await requestNativeNotificationPermission();
+    setNotifStatus(status);
+    if (status === 'granted') {
+      showToast('Alertas locais ativados no Android!');
+      await refreshAndSync('granted');
+    } else if (status === 'denied') {
+      showToast('Permissão negada. Ative em Configurações > Apps > Zelo.');
     }
   }
 
-  async function handleTestPush() {
-    try {
-      const res = await api.sendTestPush();
-      showToast(res.ok ? 'Notificação de teste enviada!' : 'Nenhum dispositivo respondeu.');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Erro ao testar notificação.');
-    }
+  async function handleTestNotification() {
+    await scheduleTestLocalNotification();
+    showToast('Alerta de teste agendado para daqui 5 segundos!');
   }
 
-  async function handleQuickTemplate(title: string, intervalMinutes: number, mode: 'fixed' | 'relative') {
-    await api.createActivity({ title, intervalMinutes, mode });
+  async function handleQuickTemplate(
+    title: string,
+    intervalMinutes: number,
+    mode: 'fixed' | 'relative',
+  ) {
+    store.createActivity({ title, intervalMinutes, mode });
     showToast(`"${title}" criada!`);
-    await loadData();
+    await refreshAndSync();
   }
 
-  const tz = settings?.timezone ?? 'America/Sao_Paulo';
+  const tz = settings.timezone;
 
   function renderCard(activity: Activity) {
     const effectiveDue = activity.snoozedUntil ?? activity.nextDueAt;
@@ -327,18 +348,19 @@ export function App() {
           <img src="/icon.svg" alt="" className="brand-mark" />
           <div>
             <h1>Zelo</h1>
-            <p>Rotinas no seu ritmo</p>
+            <p>Offline · No seu ritmo</p>
           </div>
         </div>
 
         <div className="header-actions">
-          {pushState === 'subscribed' ? (
-            <button type="button" className="pill-btn push-ok" onClick={handleTestPush}>
+          {notifStatus === 'granted' && (
+            <button type="button" className="pill-btn push-ok" onClick={handleTestNotification}>
               <BellRing size={15} />
-              Testar
+              Testar 5s
             </button>
-          ) : (
-            <button type="button" className="pill-btn" onClick={handleEnablePush}>
+          )}
+          {notifStatus === 'prompt' && (
+            <button type="button" className="pill-btn" onClick={handleEnableNotifications}>
               <Bell size={15} />
               Alertas
             </button>
@@ -346,63 +368,55 @@ export function App() {
         </div>
       </header>
 
-      {settings && (
-        <div className={`status-strip ${quietNow ? 'quiet-now' : ''}`}>
-          <div className="status-strip-left">
-            <Moon size={17} />
-            <div>
-              {settings.quietWindow.enabled ? (
-                <>
-                  <strong>Não Perturbe</strong>{' '}
-                  {formatMinutesOfDay(settings.quietWindow.startMinute)}–
-                  {formatMinutesOfDay(settings.quietWindow.endMinute)}
-                  {quietNow && ' · Ativo agora'}
-                </>
-              ) : (
-                <span>Não Perturbe desativado</span>
-              )}
-            </div>
+      <div className={`status-strip ${quietNow ? 'quiet-now' : ''}`}>
+        <div className="status-strip-left">
+          <Moon size={17} />
+          <div>
+            {settings.quietWindow.enabled ? (
+              <>
+                <strong>Não Perturbe</strong>{' '}
+                {formatMinutesOfDay(settings.quietWindow.startMinute)}–
+                {formatMinutesOfDay(settings.quietWindow.endMinute)}
+                {quietNow && ' · Ativo agora'}
+              </>
+            ) : (
+              <span>Não Perturbe desativado</span>
+            )}
           </div>
-          <button type="button" className="link-btn" onClick={() => setShowQuietSheet(true)}>
-            Ajustar
+        </div>
+        <button type="button" className="link-btn" onClick={() => setShowQuietSheet(true)}>
+          Ajustar
+        </button>
+      </div>
+
+      {notifStatus === 'prompt' && (
+        <div className="push-banner">
+          <div>
+            <strong>Ative os alertas locais</strong>
+            <span>O Zelo funciona 100% offline usando notificações nativas do Android.</span>
+          </div>
+          <button type="button" className="btn-primary-sm" onClick={handleEnableNotifications}>
+            Permitir
           </button>
         </div>
       )}
 
-      {pushState === 'prompt' && (
+      {notifStatus === 'denied' && (
         <div className="push-banner">
           <div>
-            <strong>Receba alertas no celular</strong>
-            <span>Ative as notificações para marcar Feito ou Adiar direto da tela bloqueada.</span>
-          </div>
-          <button type="button" className="btn-primary-sm" onClick={handleEnablePush}>
-            Ativar
-          </button>
-        </div>
-      )}
-
-      {pushState === 'insecure' && (
-        <div className="push-banner">
-          <div>
-            <strong>Modo local (HTTP)</strong>
-            <span>Para receber push no Android com o app fechado, acesse o Zelo via HTTPS.</span>
+            <strong>Notificações bloqueadas</strong>
+            <span>Libere em Configurações do Android &gt; Apps &gt; Zelo &gt; Notificações.</span>
           </div>
         </div>
       )}
 
-      {error && <div className="error-msg">{error}</div>}
-
-      {loading ? (
-        <div className="empty-state">
-          <p style={{ margin: 0 }}>Carregando suas rotinas...</p>
-        </div>
-      ) : activities.length === 0 ? (
+      {activities.length === 0 ? (
         <section className="empty-state">
           <Sparkles size={28} color="var(--primary)" />
           <h2>Comece sua primeira rotina</h2>
           <p>
-            Configure atividades a cada X horas. Durante o Não Perturbe, o Zelo segue contando em
-            silêncio e lembra só na próxima instância acordado.
+            Configure atividades a cada X horas, 100% offline. Durante o Não Perturbe, o Zelo
+            segue contando em silêncio e lembra só na próxima instância acordado.
           </p>
           <div className="template-row">
             <button
@@ -459,7 +473,7 @@ export function App() {
         Nova rotina
       </button>
 
-      {editingActivity !== undefined && settings && (
+      {editingActivity !== undefined && (
         <ActivitySheet
           settings={settings}
           initial={editingActivity}
@@ -469,14 +483,14 @@ export function App() {
         />
       )}
 
-      {showQuietSheet && settings && (
+      {showQuietSheet && (
         <QuietSheet
           settings={settings}
           onClose={() => setShowQuietSheet(false)}
           onSave={async (next) => {
-            await api.updateSettings(next);
+            store.updateSettings(next);
             showToast('Janela de Não Perturbe atualizada.');
-            await loadData();
+            await refreshAndSync();
           }}
         />
       )}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Zelo</string>
+    <string name="title_activity_main">Zelo</string>
+    <string name="package_name">app.zelo.rotinas</string>
+    <string name="custom_url_scheme">app.zelo.rotinas</string>
+</resources>

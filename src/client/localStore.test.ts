@@ -1,0 +1,171 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  LocalZeloStore,
+  type StorageAdapter,
+} from './localStore.js';
+import {
+  buildNotificationPlan,
+  syncLocalNotifications,
+  type NotificationDriver,
+} from './notifications.js';
+
+const TZ = 'America/Sao_Paulo';
+
+function spDate(isoLocal: string): Date {
+  return new Date(`${isoLocal}-03:00`);
+}
+
+function createMemoryStorage(): StorageAdapter {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+  };
+}
+
+describe('LocalZeloStore (100% offline)', () => {
+  it('persists activities and settings locally and recalculates when DND changes', () => {
+    const storage = createMemoryStorage();
+    const store = new LocalZeloStore(storage, TZ);
+
+    // Disable DND and create an activity at 00:00
+    store.updateSettings(
+      {
+        timezone: TZ,
+        quietWindow: { enabled: false, startMinute: 21 * 60, endMinute: 7 * 60 },
+      },
+      spDate('2026-12-01T19:00:00'),
+    );
+
+    const created = store.createActivity(
+      {
+        title: 'Remédio',
+        intervalMinutes: 240,
+        mode: 'fixed',
+        firstDueAt: spDate('2026-12-02T00:00:00').toISOString(),
+      },
+      spDate('2026-12-01T19:00:00'),
+    );
+    expect(created.nextDueAt).toBe(spDate('2026-12-02T00:00:00').toISOString());
+
+    // Enable DND 21:00-07:00 -> shifts to 08:00 skipping 00:00 and 04:00
+    store.updateSettings(
+      {
+        timezone: TZ,
+        quietWindow: { enabled: true, startMinute: 21 * 60, endMinute: 7 * 60 },
+      },
+      spDate('2026-12-01T19:05:00'),
+    );
+
+    // Reload from same storage to verify persistence across app restarts
+    const reloaded = new LocalZeloStore(storage, TZ);
+    const list = reloaded.listActivities();
+    expect(list).toHaveLength(1);
+    expect(list[0]?.nextDueAt).toBe(spDate('2026-12-02T08:00:00').toISOString());
+    expect(list[0]?.skippedInQuiet).toHaveLength(2);
+  });
+
+  it('handles done, snooze, and skip in fixed and relative modes', () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    store.updateSettings({
+      timezone: TZ,
+      quietWindow: { enabled: true, startMinute: 21 * 60, endMinute: 7 * 60 },
+    });
+
+    const fixed = store.createActivity(
+      {
+        title: 'Antibiótico',
+        intervalMinutes: 240,
+        mode: 'fixed',
+        firstDueAt: spDate('2026-12-01T12:00:00').toISOString(),
+      },
+      spDate('2026-12-01T08:00:00'),
+    );
+
+    // Snooze 15 min
+    const snoozed = store.snoozeActivity(fixed.id, 15, spDate('2026-12-01T12:00:00'));
+    expect(snoozed?.snoozedUntil).toBe(spDate('2026-12-01T12:15:00').toISOString());
+
+    // Done late at 13:00 -> fixed stays on 16:00
+    const afterDone = store.completeOrSkipActivity(fixed.id, 'done', spDate('2026-12-01T13:00:00'));
+    expect(afterDone?.snoozedUntil).toBeNull();
+    expect(afterDone?.nextDueAt).toBe(spDate('2026-12-01T16:00:00').toISOString());
+
+    // Skip at 20:00 -> skips 00:00 & 04:00 -> next 08:00
+    const afterSkip = store.completeOrSkipActivity(fixed.id, 'skipped', spDate('2026-12-01T20:00:00'));
+    expect(afterSkip?.nextDueAt).toBe(spDate('2026-12-02T08:00:00').toISOString());
+    expect(afterSkip?.skippedInQuiet).toHaveLength(2);
+
+    // Relative mode: done at 13:00 -> next 17:00
+    const rel = store.createActivity(
+      {
+        title: 'Água',
+        intervalMinutes: 240,
+        mode: 'relative',
+        firstDueAt: spDate('2026-12-01T12:00:00').toISOString(),
+      },
+      spDate('2026-12-01T08:00:00'),
+    );
+    const relDone = store.completeOrSkipActivity(rel.id, 'done', spDate('2026-12-01T13:00:00'));
+    expect(relDone?.nextDueAt).toBe(spDate('2026-12-01T17:00:00').toISOString());
+  });
+});
+
+describe('Android LocalNotifications planner', () => {
+  it('builds exact notification schedules skipping paused and past items', () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    const now = spDate('2026-12-01T10:00:00');
+
+    const active = store.createActivity(
+      {
+        title: 'Remédio',
+        intervalMinutes: 240,
+        mode: 'fixed',
+        firstDueAt: spDate('2026-12-01T12:00:00').toISOString(),
+      },
+      now,
+    );
+    const paused = store.createActivity(
+      {
+        title: 'Pausada',
+        intervalMinutes: 120,
+        mode: 'fixed',
+        firstDueAt: spDate('2026-12-01T11:00:00').toISOString(),
+      },
+      now,
+    );
+    store.updateActivity(paused.id, { paused: true }, now);
+
+    const plan = buildNotificationPlan(store.listActivities(), now);
+    expect(plan).toHaveLength(1);
+    expect(plan[0]?.activityId).toBe(active.id);
+    expect(plan[0]?.at.toISOString()).toBe(spDate('2026-12-01T12:00:00').toISOString());
+  });
+
+  it('cancels stale pending notifications and schedules active ones via driver', async () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    const now = spDate('2026-12-01T10:00:00');
+    store.createActivity(
+      {
+        title: 'Colírio',
+        intervalMinutes: 240,
+        mode: 'fixed',
+        firstDueAt: spDate('2026-12-01T14:00:00').toISOString(),
+      },
+      now,
+    );
+
+    const driver: NotificationDriver = {
+      getPendingIds: vi.fn().mockResolvedValue([999]),
+      cancel: vi.fn().mockResolvedValue(undefined),
+      schedule: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const count = await syncLocalNotifications(store.listActivities(), driver, now);
+    expect(count).toBe(1);
+    expect(driver.cancel).toHaveBeenCalledWith([999]);
+    expect(driver.schedule).toHaveBeenCalledTimes(1);
+  });
+});

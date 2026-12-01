@@ -6,16 +6,10 @@ export default defineConfig({
   root: '.',
   publicDir: 'public',
   build: {
-    outDir: 'dist/client',
+    outDir: 'dist',
     emptyOutDir: true,
   },
   server: {
     port: 5173,
-    proxy: {
-      '/api': {
-        target: 'http://127.0.0.1:3456',
-        changeOrigin: true,
-      },
-    },
   },
 });
