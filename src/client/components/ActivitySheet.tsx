@@ -1,0 +1,291 @@
+import { useMemo, useState } from 'react';
+import { Clock, Moon, Trash2, X } from 'lucide-react';
+import {
+  formatInterval,
+  previewSchedule,
+  type ScheduleMode,
+} from '../../shared/scheduler.js';
+import type {
+  Activity,
+  CreateActivityInput,
+  Settings,
+  UpdateActivityInput,
+} from '../../shared/types.js';
+
+interface ActivitySheetProps {
+  settings: Settings;
+  initial?: Activity | null;
+  onClose: () => void;
+  onSave: (payload: CreateActivityInput | UpdateActivityInput, id?: string) => Promise<void>;
+  onDelete?: (id: string) => Promise<void>;
+}
+
+const PRESETS = [
+  { label: '2h', minutes: 120 },
+  { label: '4h', minutes: 240 },
+  { label: '6h', minutes: 360 },
+  { label: '8h', minutes: 480 },
+  { label: '12h', minutes: 720 },
+];
+
+function formatHourMinute(date: Date, timezone: string): string {
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: timezone,
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
+function toLocalDateTimeInput(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function ActivitySheet({
+  settings,
+  initial,
+  onClose,
+  onSave,
+  onDelete,
+}: ActivitySheetProps) {
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [notes, setNotes] = useState(initial?.notes ?? '');
+  const [intervalMinutes, setIntervalMinutes] = useState(initial?.intervalMinutes ?? 240);
+  const [mode, setMode] = useState<ScheduleMode>(initial?.mode ?? 'fixed');
+  const [useCustomStart, setUseCustomStart] = useState(Boolean(initial));
+  const [startLocal, setStartLocal] = useState(() =>
+    toLocalDateTimeInput(initial ? new Date(initial.nextDueAt) : new Date()),
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const hours = Math.floor(intervalMinutes / 60);
+  const mins = intervalMinutes % 60;
+
+  const previewSlots = useMemo(() => {
+    const safeInterval = Math.max(5, intervalMinutes || 60);
+    const baseDate = useCustomStart && startLocal ? new Date(startLocal) : new Date();
+    const validBase = Number.isNaN(baseDate.getTime()) ? new Date() : baseDate;
+
+    return previewSchedule({
+      from: new Date(validBase.getTime() - 1000),
+      anchor: validBase,
+      intervalMinutes: safeInterval,
+      mode,
+      quietWindow: settings.quietWindow,
+      timezone: settings.timezone,
+      activeCount: 4,
+    });
+  }, [intervalMinutes, mode, settings, startLocal, useCustomStart]);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!title.trim()) {
+      setError('Dê um nome para a atividade.');
+      return;
+    }
+    if (intervalMinutes < 5) {
+      setError('O intervalo mínimo é de 5 minutos.');
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    try {
+      const firstDueAt =
+        useCustomStart && startLocal && !Number.isNaN(new Date(startLocal).getTime())
+          ? new Date(startLocal).toISOString()
+          : undefined;
+
+      await onSave(
+        {
+          title: title.trim(),
+          notes: notes.trim(),
+          intervalMinutes,
+          mode,
+          firstDueAt,
+        },
+        initial?.id,
+      );
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível salvar.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="sheet-header">
+          <h2>{initial ? 'Editar rotina' : 'Nova rotina'}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar">
+            <X size={20} />
+          </button>
+        </div>
+
+        {error && <div className="error-msg">{error}</div>}
+
+        <form onSubmit={handleSubmit}>
+          <div className="field">
+            <label htmlFor="activity-title">O que você quer lembrar?</label>
+            <input
+              id="activity-title"
+              className="input"
+              placeholder="Ex: Tomar remédio, Beber água, Alongar..."
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              autoFocus
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="activity-notes">Detalhe opcional</label>
+            <input
+              id="activity-notes"
+              className="input"
+              placeholder="Ex: 1 comprimido após comer"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label>Repetir a cada ({formatInterval(intervalMinutes)})</label>
+            <div className="preset-grid">
+              {PRESETS.map((p) => (
+                <button
+                  key={p.minutes}
+                  type="button"
+                  className={`preset-btn ${intervalMinutes === p.minutes ? 'selected' : ''}`}
+                  onClick={() => setIntervalMinutes(p.minutes)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="custom-interval">
+              <div>
+                <label htmlFor="interval-hours">Horas</label>
+                <input
+                  id="interval-hours"
+                  type="number"
+                  min={0}
+                  max={168}
+                  className="input"
+                  value={hours}
+                  onChange={(e) => {
+                    const h = Math.max(0, Number(e.target.value) || 0);
+                    setIntervalMinutes(Math.max(5, h * 60 + mins));
+                  }}
+                />
+              </div>
+              <div>
+                <label htmlFor="interval-mins">Minutos</label>
+                <input
+                  id="interval-mins"
+                  type="number"
+                  min={0}
+                  max={59}
+                  step={5}
+                  className="input"
+                  value={mins}
+                  onChange={(e) => {
+                    const m = Math.max(0, Math.min(59, Number(e.target.value) || 0));
+                    setIntervalMinutes(Math.max(5, hours * 60 + m));
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="field">
+            <label>Se você atrasar uma ocorrência</label>
+            <div className="mode-grid">
+              <button
+                type="button"
+                className={`mode-card ${mode === 'fixed' ? 'selected' : ''}`}
+                onClick={() => setMode('fixed')}
+              >
+                <strong>Grade fixa</strong>
+                <span>Mantém os horários (ex: 08h, 12h, 16h, 20h)</span>
+              </button>
+              <button
+                type="button"
+                className={`mode-card ${mode === 'relative' ? 'selected' : ''}`}
+                onClick={() => setMode('relative')}
+              >
+                <strong>Após concluir</strong>
+                <span>Conta o intervalo a partir de quando marcar Feito</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="field">
+            <label className="toggle-row" style={{ marginBottom: useCustomStart ? 8 : 0 }}>
+              <span>Definir horário do próximo lembrete</span>
+              <input
+                type="checkbox"
+                checked={useCustomStart}
+                onChange={(e) => setUseCustomStart(e.target.checked)}
+              />
+            </label>
+            {useCustomStart && (
+              <input
+                type="datetime-local"
+                className="input"
+                value={startLocal}
+                onChange={(e) => setStartLocal(e.target.value)}
+              />
+            )}
+          </div>
+
+          <div className="preview-box">
+            <div className="preview-title">
+              <Clock size={14} />
+              <span>Prévia dos próximos horários</span>
+            </div>
+            <div className="preview-slots">
+              {previewSlots.map((slot, idx) => (
+                <span
+                  key={`${slot.at.toISOString()}-${idx}`}
+                  className={`preview-slot ${slot.silenced ? 'silenced' : ''}`}
+                  title={
+                    slot.silenced
+                      ? 'Cai no Não Perturbe (contado em silêncio)'
+                      : 'Lembrete ativo'
+                  }
+                >
+                  {slot.silenced && <Moon size={12} />}
+                  {formatHourMinute(slot.at, settings.timezone)}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="sheet-footer">
+            {initial && onDelete && (
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={async () => {
+                  setSaving(true);
+                  await onDelete(initial.id);
+                  onClose();
+                }}
+                disabled={saving}
+                aria-label="Excluir rotina"
+              >
+                <Trash2 size={18} />
+              </button>
+            )}
+            <button type="submit" className="btn-full" disabled={saving}>
+              {saving ? 'Salvando...' : initial ? 'Salvar alterações' : 'Criar rotina'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
