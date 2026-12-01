@@ -30,6 +30,12 @@ import {
   syncLocalNotifications,
   type NativeNotificationStatus,
 } from './notifications.js';
+import {
+  applyOtaUpdate,
+  checkForOtaUpdate,
+  notifyOtaAppReady,
+  type OtaUpdateInfo,
+} from './ota.js';
 import { ActivitySheet } from './components/ActivitySheet.js';
 import { SettingsSheet } from './components/SettingsSheet.js';
 
@@ -80,6 +86,9 @@ export function App() {
 
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [editingActivity, setEditingActivity] = useState<Activity | null | undefined>(undefined);
+  const [otaUpdate, setOtaUpdate] = useState<OtaUpdateInfo | null>(null);
+  const [otaBusy, setOtaBusy] = useState(false);
+  const [otaMessage, setOtaMessage] = useState<string | null>(null);
 
   // Sync font & theme attributes on <html>
   useEffect(() => {
@@ -121,6 +130,18 @@ export function App() {
 
   useEffect(() => {
     let active = true;
+    void notifyOtaAppReady();
+
+    // Silent background OTA check (never interrupts offline usage)
+    const otaTimer = window.setTimeout(() => {
+      void checkForOtaUpdate().then((res) => {
+        if (!active) return;
+        if (res.status === 'update-available') {
+          setOtaUpdate(res);
+        }
+      });
+    }, 3000);
+
     void initNativeNotifications((activityId, actionId) => {
       if (actionId === 'done') {
         store.completeOrSkipActivity(activityId, 'done');
@@ -146,6 +167,7 @@ export function App() {
 
     return () => {
       active = false;
+      window.clearTimeout(otaTimer);
       window.clearInterval(tick);
       window.removeEventListener('focus', onFocus);
     };
@@ -250,6 +272,45 @@ export function App() {
   async function handleTestNotification() {
     await scheduleTestLocalNotification();
     showToast('Alerta de teste agendado para daqui 5 segundos!');
+  }
+
+  async function handleCheckOta() {
+    setOtaBusy(true);
+    setOtaMessage('Verificando atualizações...');
+    try {
+      const res = await checkForOtaUpdate();
+      if (res.status === 'update-available') {
+        setOtaUpdate(res);
+        setOtaMessage(`Nova versão v${res.version} pronta para instalar.`);
+      } else if (res.status === 'up-to-date') {
+        setOtaUpdate(null);
+        setOtaMessage('Você já está na versão mais recente.');
+      } else {
+        setOtaMessage(res.reason);
+      }
+    } finally {
+      setOtaBusy(false);
+    }
+  }
+
+  async function handleApplyOta() {
+    if (!otaUpdate) return;
+    if (!isNativeAndroid()) {
+      showToast('Atualização OTA só é aplicada no app Android.');
+      return;
+    }
+    setOtaBusy(true);
+    setOtaMessage(`Baixando v${otaUpdate.version}...`);
+    try {
+      await applyOtaUpdate(otaUpdate);
+      showToast(`Zelo atualizado para v${otaUpdate.version}!`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Falha ao baixar atualização.';
+      setOtaMessage(msg);
+      showToast(msg);
+    } finally {
+      setOtaBusy(false);
+    }
   }
 
   async function handleQuickTemplate(
@@ -431,6 +492,23 @@ export function App() {
         </button>
       </div>
 
+      {otaUpdate && (
+        <div className="push-banner">
+          <div>
+            <strong>Nova versão do Zelo (v{otaUpdate.version})</strong>
+            <span>Atualize com 1 toque, sem precisar baixar APK.</span>
+          </div>
+          <button
+            type="button"
+            className="btn-primary-sm"
+            disabled={otaBusy}
+            onClick={() => void handleApplyOta()}
+          >
+            {otaBusy ? 'Baixando...' : 'Atualizar'}
+          </button>
+        </div>
+      )}
+
       {notifStatus === 'prompt' && (
         <div className="push-banner">
           <div>
@@ -529,6 +607,9 @@ export function App() {
         <SettingsSheet
           settings={settings}
           notifStatus={notifStatus}
+          otaUpdate={otaUpdate}
+          otaBusy={otaBusy}
+          otaMessage={otaMessage}
           onClose={() => {
             // Re-sync live preview back to saved settings if user closed without saving
             document.documentElement.dataset.font = settings.appearance?.font ?? 'serif';
@@ -542,6 +623,8 @@ export function App() {
           }}
           onEnableNotifications={handleEnableNotifications}
           onTestNotification={handleTestNotification}
+          onCheckOta={handleCheckOta}
+          onApplyOta={handleApplyOta}
         />
       )}
 

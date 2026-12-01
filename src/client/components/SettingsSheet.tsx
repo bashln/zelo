@@ -1,16 +1,22 @@
 import { useState } from 'react';
-import { BellRing, Moon, X } from 'lucide-react';
+import { BellRing, Download, Moon, X } from 'lucide-react';
 import { formatMinutesOfDay, parseTimeToMinutes } from '../../shared/scheduler.js';
 import type { FontPreference, Settings, ThemePreference } from '../../shared/types.js';
 import type { NativeNotificationStatus } from '../notifications.js';
+import { APP_VERSION, type OtaUpdateInfo } from '../ota.js';
 
 interface SettingsSheetProps {
   settings: Settings;
   notifStatus: NativeNotificationStatus;
+  otaUpdate: OtaUpdateInfo | null;
+  otaBusy: boolean;
+  otaMessage: string | null;
   onClose: () => void;
   onSave: (settings: Settings) => Promise<void>;
   onEnableNotifications: () => Promise<void>;
   onTestNotification: () => Promise<void>;
+  onCheckOta: () => Promise<void>;
+  onApplyOta: () => Promise<void>;
 }
 
 const QUIET_PRESETS = [
@@ -22,10 +28,15 @@ const QUIET_PRESETS = [
 export function SettingsSheet({
   settings,
   notifStatus,
+  otaUpdate,
+  otaBusy,
+  otaMessage,
   onClose,
   onSave,
   onEnableNotifications,
   onTestNotification,
+  onCheckOta,
+  onApplyOta,
 }: SettingsSheetProps) {
   const [enabled, setEnabled] = useState(settings.quietWindow.enabled);
   const [startTime, setStartTime] = useState(formatMinutesOfDay(settings.quietWindow.startMinute));
@@ -226,6 +237,47 @@ export function SettingsSheet({
                 Prévia no navegador. Os alertas nativos ativam automaticamente no Android.
               </span>
             )}
+          </div>
+
+          <div className="preview-box">
+            <div className="preview-title">
+              <Download size={14} />
+              <span>Atualizações do Zelo (v{APP_VERSION})</span>
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 10,
+              }}
+            >
+              <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                {otaMessage ??
+                  (otaUpdate
+                    ? `Nova versão v${otaUpdate.version} disponível.`
+                    : 'Atualize direto pelo app, sem reinstalar.')}
+              </span>
+              {otaUpdate ? (
+                <button
+                  type="button"
+                  className="btn-primary-sm"
+                  disabled={otaBusy}
+                  onClick={() => void onApplyOta()}
+                >
+                  {otaBusy ? 'Baixando...' : 'Atualizar'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="preset-btn"
+                  disabled={otaBusy}
+                  onClick={() => void onCheckOta()}
+                >
+                  {otaBusy ? 'Verificando...' : 'Verificar'}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="sheet-footer">
