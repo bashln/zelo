@@ -110,7 +110,7 @@ export function App() {
       const effectiveStatus = statusOverride ?? notifStatus;
       if (isNativeAndroid() && effectiveStatus === 'granted') {
         try {
-          await syncLocalNotifications(nextList, capacitorNotificationDriver);
+          await syncLocalNotifications(nextList, nextSettings, capacitorNotificationDriver);
         } catch (err) {
           console.error('[zelo] failed to sync local notifications:', err);
         }
@@ -132,7 +132,11 @@ export function App() {
       if (!active) return;
       setNotifStatus(status);
       if (status === 'granted') {
-        void syncLocalNotifications(store.listActivities(), capacitorNotificationDriver);
+        void syncLocalNotifications(
+          store.listActivities(),
+          store.getSettings(),
+          capacitorNotificationDriver,
+        );
       }
     });
 

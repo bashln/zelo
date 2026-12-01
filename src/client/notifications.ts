@@ -1,11 +1,12 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { formatInterval } from '../shared/scheduler.js';
-import type { Activity } from '../shared/types.js';
+import { computeNextOccurrence, formatInterval } from '../shared/scheduler.js';
+import type { Activity, Settings } from '../shared/types.js';
 
 export const REMINDER_CHANNEL_ID = 'zelo-reminders';
 export const REMINDER_ACTION_TYPE_ID = 'ZELO_REMINDER';
 const TEST_NOTIFICATION_ID = 777001;
+const DEFAULT_FIXED_LOOKAHEAD = 6;
 
 export interface ScheduledItem {
   id: number;
@@ -21,34 +22,71 @@ export interface NotificationDriver {
   schedule(items: ScheduledItem[]): Promise<void>;
 }
 
-/** Stable positive 31-bit integer ID from activity UUID for Android NotificationManager */
-export function notificationIdForActivity(activityId: string): number {
+/** Stable positive 31-bit integer ID from activity UUID + slot index for Android NotificationManager */
+export function notificationIdForActivity(activityId: string, slotIndex = 0): number {
   let hash = 0;
   for (let i = 0; i < activityId.length; i++) {
     hash = (hash * 31 + activityId.charCodeAt(i)) | 0;
   }
-  return Math.abs(hash) % 2_000_000_000 || 1;
+  const base = (Math.abs(hash) % 100_000_000) * 16 + 100;
+  return base + slotIndex;
 }
 
-export function buildNotificationPlan(activities: Activity[], now = new Date()): ScheduledItem[] {
+export function buildNotificationPlan(
+  activities: Activity[],
+  settings: Settings,
+  now = new Date(),
+  fixedLookahead = DEFAULT_FIXED_LOOKAHEAD,
+): ScheduledItem[] {
   const nowMs = now.getTime();
   const items: ScheduledItem[] = [];
 
   for (const activity of activities) {
     if (activity.paused) continue;
-    const dueIso = activity.snoozedUntil ?? activity.nextDueAt;
-    const at = new Date(dueIso);
-    if (Number.isNaN(at.getTime()) || at.getTime() <= nowMs) continue;
+    const body = activity.notes
+      ? `${activity.notes} · A cada ${formatInterval(activity.intervalMinutes)}`
+      : `Hora da sua rotina (a cada ${formatInterval(activity.intervalMinutes)})`;
 
-    items.push({
-      id: notificationIdForActivity(activity.id),
-      activityId: activity.id,
-      title: activity.title,
-      body: activity.notes
-        ? `${activity.notes} · A cada ${formatInterval(activity.intervalMinutes)}`
-        : `Hora da sua rotina (a cada ${formatInterval(activity.intervalMinutes)})`,
-      at,
-    });
+    const firstIso = activity.snoozedUntil ?? activity.nextDueAt;
+    const firstDate = new Date(firstIso);
+    let slotIndex = 0;
+
+    if (!Number.isNaN(firstDate.getTime()) && firstDate.getTime() > nowMs) {
+      items.push({
+        id: notificationIdForActivity(activity.id, slotIndex++),
+        activityId: activity.id,
+        title: activity.title,
+        body,
+        at: firstDate,
+      });
+    }
+
+    // Relative mode depends on when the user actually taps "Já fiz", so only 1 alert is scheduled
+    if (activity.mode !== 'fixed') continue;
+
+    let cursorFrom =
+      !Number.isNaN(firstDate.getTime()) && firstDate.getTime() > nowMs ? firstDate : now;
+    const anchor = new Date(activity.anchorAt);
+
+    while (slotIndex < fixedLookahead) {
+      const next = computeNextOccurrence({
+        from: cursorFrom,
+        anchor,
+        intervalMinutes: activity.intervalMinutes,
+        mode: 'fixed',
+        quietWindow: settings.quietWindow,
+        timezone: settings.timezone,
+      });
+      if (next.nextAt.getTime() <= nowMs) break;
+      items.push({
+        id: notificationIdForActivity(activity.id, slotIndex++),
+        activityId: activity.id,
+        title: activity.title,
+        body,
+        at: next.nextAt,
+      });
+      cursorFrom = next.nextAt;
+    }
   }
 
   return items;
@@ -56,6 +94,7 @@ export function buildNotificationPlan(activities: Activity[], now = new Date()):
 
 export async function syncLocalNotifications(
   activities: Activity[],
+  settings: Settings,
   driver: NotificationDriver,
   now = new Date(),
 ): Promise<number> {
@@ -65,7 +104,7 @@ export async function syncLocalNotifications(
     await driver.cancel(idsToCancel);
   }
 
-  const plan = buildNotificationPlan(activities, now);
+  const plan = buildNotificationPlan(activities, settings, now);
   if (plan.length > 0) {
     await driver.schedule(plan);
   }

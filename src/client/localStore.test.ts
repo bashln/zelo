@@ -157,16 +157,21 @@ describe('LocalZeloStore (100% offline)', () => {
 });
 
 describe('Android LocalNotifications planner', () => {
-  it('builds exact notification schedules skipping paused and past items', () => {
+  it('builds exact multi-occurrence schedules skipping paused items and quiet hours', () => {
     const store = new LocalZeloStore(createMemoryStorage(), TZ);
-    const now = spDate('2026-12-01T10:00:00');
+    store.updateSettings({
+      timezone: TZ,
+      quietWindow: { enabled: true, startMinute: 21 * 60, endMinute: 7 * 60 },
+      appearance: { font: 'serif', theme: 'system' },
+    });
+    const now = spDate('2026-12-01T15:00:00');
 
     const active = store.createActivity(
       {
         title: 'Remédio',
         intervalMinutes: 240,
         mode: 'fixed',
-        firstDueAt: spDate('2026-12-01T12:00:00').toISOString(),
+        firstDueAt: spDate('2026-12-01T16:00:00').toISOString(),
       },
       now,
     );
@@ -175,15 +180,41 @@ describe('Android LocalNotifications planner', () => {
         title: 'Pausada',
         intervalMinutes: 120,
         mode: 'fixed',
-        firstDueAt: spDate('2026-12-01T11:00:00').toISOString(),
+        firstDueAt: spDate('2026-12-01T15:30:00').toISOString(),
       },
       now,
     );
     store.updateActivity(paused.id, { paused: true }, now);
 
-    const plan = buildNotificationPlan(store.listActivities(), now);
+    const plan = buildNotificationPlan(store.listActivities(), store.getSettings(), now, 4);
+    expect(plan).toHaveLength(4);
+    expect(plan.every((item) => item.activityId === active.id)).toBe(true);
+    // 16:00, 20:00, skips 00:00 & 04:00 in quiet window -> 08:00, 12:00
+    expect(plan.map((item) => item.at.toISOString())).toEqual([
+      spDate('2026-12-01T16:00:00').toISOString(),
+      spDate('2026-12-01T20:00:00').toISOString(),
+      spDate('2026-12-02T08:00:00').toISOString(),
+      spDate('2026-12-02T12:00:00').toISOString(),
+    ]);
+    // All scheduled notification IDs for the same activity must be unique
+    expect(new Set(plan.map((item) => item.id)).size).toBe(4);
+  });
+
+  it('schedules only 1 pending occurrence for relative mode since next depends on completion', () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    const now = spDate('2026-12-01T10:00:00');
+    store.createActivity(
+      {
+        title: 'Beber água',
+        intervalMinutes: 120,
+        mode: 'relative',
+        firstDueAt: spDate('2026-12-01T12:00:00').toISOString(),
+      },
+      now,
+    );
+
+    const plan = buildNotificationPlan(store.listActivities(), store.getSettings(), now, 4);
     expect(plan).toHaveLength(1);
-    expect(plan[0]?.activityId).toBe(active.id);
     expect(plan[0]?.at.toISOString()).toBe(spDate('2026-12-01T12:00:00').toISOString());
   });
 
@@ -206,8 +237,8 @@ describe('Android LocalNotifications planner', () => {
       schedule: vi.fn().mockResolvedValue(undefined),
     };
 
-    const count = await syncLocalNotifications(store.listActivities(), driver, now);
-    expect(count).toBe(1);
+    const count = await syncLocalNotifications(store.listActivities(), store.getSettings(), driver, now);
+    expect(count).toBe(6);
     expect(driver.cancel).toHaveBeenCalledWith([999]);
     expect(driver.schedule).toHaveBeenCalledTimes(1);
   });
