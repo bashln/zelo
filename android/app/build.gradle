@@ -1,5 +1,25 @@
 apply plugin: 'com.android.application'
 
+import groovy.json.JsonSlurper
+
+def pkgFile = file('../../package.json')
+def pkgJson = new JsonSlurper().parseText(pkgFile.text)
+def appVersionName = pkgJson.version.toString()
+def semverParts = appVersionName.tokenize('.').collect { it.replaceAll('[^0-9]', '') as Integer }
+def appVersionCode = (semverParts[0] ?: 0) * 10000 + (semverParts[1] ?: 0) * 100 + (semverParts[2] ?: 1)
+
+def releaseSigningProps = new Properties()
+def localSigningFile = file("${System.getProperty('user.home')}/.config/zelo-signing/signing.properties")
+if (System.getenv('ZELO_KEYSTORE_PATH')) {
+    releaseSigningProps.setProperty('storeFile', System.getenv('ZELO_KEYSTORE_PATH'))
+    releaseSigningProps.setProperty('storePassword', System.getenv('ZELO_KEYSTORE_PASSWORD') ?: '')
+    releaseSigningProps.setProperty('keyAlias', System.getenv('ZELO_KEY_ALIAS') ?: 'zelo-release')
+    releaseSigningProps.setProperty('keyPassword', System.getenv('ZELO_KEY_PASSWORD') ?: '')
+} else if (localSigningFile.exists()) {
+    localSigningFile.withInputStream { releaseSigningProps.load(it) }
+}
+def hasReleaseSigning = releaseSigningProps.getProperty('storeFile') && file(releaseSigningProps.getProperty('storeFile')).exists()
+
 android {
     namespace "app.zelo.rotinas"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,8 +27,8 @@ android {
         applicationId "app.zelo.rotinas"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode appVersionCode
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +36,21 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(releaseSigningProps.getProperty('storeFile'))
+                storePassword releaseSigningProps.getProperty('storePassword')
+                keyAlias releaseSigningProps.getProperty('keyAlias')
+                keyPassword releaseSigningProps.getProperty('keyPassword')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

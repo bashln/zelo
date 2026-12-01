@@ -45,13 +45,48 @@ jobs:
           mkdir -p release-assets
           (cd dist && zip -r "../release-assets/zelo-ota-v${{ steps.meta.outputs.version }}.zip" .)
 
-      - name: Build Android Debug APK
+      - name: Prepare fixed release keystore
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/zelo-release.jks
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 secret is required for v* releases to keep APK signature stable."
+              exit 1
+            fi
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build signed Release APK
+        if: steps.signing.outputs.signed == 'true'
+        working-directory: android
+        env:
+          ZELO_KEYSTORE_PATH: /tmp/zelo-release.jks
+          ZELO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ZELO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ZELO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: chmod +x gradlew && ./gradlew assembleRelease
+
+      - name: Build Debug APK (CI without signing secrets)
+        if: steps.signing.outputs.signed != 'true'
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleDebug
 
+      - name: Clean temporary keystore
+        if: always()
+        run: rm -f /tmp/zelo-release.jks
+
       - name: Stage APK for distribution
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk "release-assets/zelo-v${{ steps.meta.outputs.version }}.apk"
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk "release-assets/zelo-v${{ steps.meta.outputs.version }}.apk"
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk "release-assets/zelo-v${{ steps.meta.outputs.version }}-debug.apk"
+          fi
           ls -lh release-assets/
 
       - name: Upload workflow artifacts
