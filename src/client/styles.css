@@ -379,8 +379,8 @@ button {
 
 .card-actions {
   display: grid;
-  grid-template-columns: 1.6fr 1fr 0.9fr auto;
-  gap: 8px;
+  grid-template-columns: 1.35fr 1fr 0.85fr auto;
+  gap: 7px;
   margin-top: 14px;
 }
 
@@ -388,13 +388,14 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   min-height: 44px;
-  padding: 0 11px;
+  padding: 0 10px;
+  white-space: nowrap;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--surface-muted);
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   font-weight: 700;
   transition: opacity 0.12s ease, transform 0.08s ease;
 }
@@ -753,6 +754,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 12px 14px;
   border-radius: var(--radius-md);
   background: var(--surface);
@@ -761,6 +763,7 @@ button {
 }
 
 .toggle-row input[type='checkbox'] {
+  flex-shrink: 0;
   width: 22px;
   height: 22px;
   accent-color: var(--primary);
