@@ -86,7 +86,7 @@ export class LocalZeloStore {
       version: 1,
       settings: {
         quietWindow: {
-          enabled: true,
+          enabled: false,
           startMinute: DEFAULT_DND_START,
           endMinute: DEFAULT_DND_END,
         },
@@ -122,12 +122,17 @@ export class LocalZeloStore {
         anchor: new Date(activity.anchorAt),
         intervalMinutes: activity.intervalMinutes,
         mode: activity.mode,
+        quietBehavior: activity.quietBehavior ?? 'skip',
         quietWindow: next.quietWindow,
         timezone: next.timezone,
       });
 
       return {
         ...activity,
+        anchorAt:
+          activity.quietBehavior === 'wake' && res.skippedInQuiet.length > 0
+            ? res.nextAt.toISOString()
+            : activity.anchorAt,
         nextDueAt: res.nextAt.toISOString(),
         skippedInQuiet: res.skippedInQuiet.map((d) => d.toISOString()),
         updatedAt: now.toISOString(),
@@ -166,12 +171,27 @@ export class LocalZeloStore {
   createActivity(input: CreateActivityInput, now = new Date()): Activity {
     const { quietWindow, timezone } = this.state.settings;
     const nowIso = now.toISOString();
+    const quietBehavior = input.quietBehavior ?? (input.intervalMinutes >= 480 ? 'wake' : 'skip');
 
     let anchor: Date;
     let nextAt: Date;
     let skippedInQuiet: Date[] = [];
 
-    if (input.firstDueAt) {
+    if (input.lastDoneAt) {
+      const lastDone = new Date(input.lastDoneAt);
+      const res = computeNextOccurrence({
+        from: lastDone,
+        anchor: lastDone,
+        intervalMinutes: input.intervalMinutes,
+        mode: input.mode,
+        quietBehavior,
+        quietWindow,
+        timezone,
+      });
+      nextAt = res.nextAt;
+      skippedInQuiet = res.skippedInQuiet;
+      anchor = quietBehavior === 'wake' && skippedInQuiet.length > 0 ? nextAt : lastDone;
+    } else if (input.firstDueAt) {
       const requested = new Date(input.firstDueAt);
       anchor = requested;
       if (isInQuietWindow(requested, quietWindow, timezone)) {
@@ -180,11 +200,15 @@ export class LocalZeloStore {
           anchor: requested,
           intervalMinutes: input.intervalMinutes,
           mode: input.mode,
+          quietBehavior,
           quietWindow,
           timezone,
         });
         nextAt = res.nextAt;
         skippedInQuiet = res.skippedInQuiet;
+        if (quietBehavior === 'wake' && skippedInQuiet.length > 0) {
+          anchor = nextAt;
+        }
       } else {
         nextAt = requested;
       }
@@ -195,11 +219,15 @@ export class LocalZeloStore {
         anchor: now,
         intervalMinutes: input.intervalMinutes,
         mode: input.mode,
+        quietBehavior,
         quietWindow,
         timezone,
       });
       nextAt = res.nextAt;
       skippedInQuiet = res.skippedInQuiet;
+      if (quietBehavior === 'wake' && skippedInQuiet.length > 0) {
+        anchor = nextAt;
+      }
     }
 
     const created: Activity = {
@@ -208,12 +236,13 @@ export class LocalZeloStore {
       notes: (input.notes ?? '').trim(),
       intervalMinutes: Math.round(input.intervalMinutes),
       mode: input.mode,
+      quietBehavior,
       anchorAt: anchor.toISOString(),
       nextDueAt: nextAt.toISOString(),
       snoozedUntil: null,
       paused: false,
       skippedInQuiet: skippedInQuiet.map((d) => d.toISOString()),
-      lastCompletedAt: null,
+      lastCompletedAt: input.lastDoneAt ? new Date(input.lastDoneAt).toISOString() : null,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -235,6 +264,7 @@ export class LocalZeloStore {
     const notes = input.notes !== undefined ? input.notes.trim() : existing.notes;
     const intervalMinutes = input.intervalMinutes ?? existing.intervalMinutes;
     const mode = input.mode ?? existing.mode;
+    const quietBehavior = input.quietBehavior ?? existing.quietBehavior ?? 'skip';
     const paused = input.paused !== undefined ? input.paused : existing.paused;
 
     let anchorAt = existing.anchorAt;
@@ -242,7 +272,25 @@ export class LocalZeloStore {
     let skippedInQuiet = existing.skippedInQuiet;
     let snoozedUntil = existing.snoozedUntil;
 
-    if (input.firstDueAt) {
+    if (input.lastDoneAt) {
+      const lastDone = new Date(input.lastDoneAt);
+      const res = computeNextOccurrence({
+        from: lastDone,
+        anchor: lastDone,
+        intervalMinutes,
+        mode,
+        quietBehavior,
+        quietWindow,
+        timezone,
+      });
+      nextDueAt = res.nextAt.toISOString();
+      skippedInQuiet = res.skippedInQuiet.map((d) => d.toISOString());
+      anchorAt =
+        quietBehavior === 'wake' && res.skippedInQuiet.length > 0
+          ? nextDueAt
+          : lastDone.toISOString();
+      snoozedUntil = null;
+    } else if (input.firstDueAt) {
       const requested = new Date(input.firstDueAt);
       anchorAt = requested.toISOString();
       snoozedUntil = null;
@@ -252,21 +300,30 @@ export class LocalZeloStore {
           anchor: requested,
           intervalMinutes,
           mode,
+          quietBehavior,
           quietWindow,
           timezone,
         });
         nextDueAt = res.nextAt.toISOString();
         skippedInQuiet = res.skippedInQuiet.map((d) => d.toISOString());
+        if (quietBehavior === 'wake' && res.skippedInQuiet.length > 0) {
+          anchorAt = nextDueAt;
+        }
       } else {
         nextDueAt = requested.toISOString();
         skippedInQuiet = [];
       }
-    } else if (input.intervalMinutes !== undefined || input.mode !== undefined) {
+    } else if (
+      input.intervalMinutes !== undefined ||
+      input.mode !== undefined ||
+      input.quietBehavior !== undefined
+    ) {
       const res = computeNextOccurrence({
         from: now,
         anchor: new Date(anchorAt),
         intervalMinutes,
         mode,
+        quietBehavior,
         quietWindow,
         timezone,
       });
@@ -281,6 +338,7 @@ export class LocalZeloStore {
       notes,
       intervalMinutes,
       mode,
+      quietBehavior,
       anchorAt,
       nextDueAt,
       snoozedUntil,
@@ -315,18 +373,25 @@ export class LocalZeloStore {
     const scheduledFor = existing.snoozedUntil ?? existing.nextDueAt;
     const nowIso = now.toISOString();
 
+    const quietBehavior = existing.quietBehavior ?? 'skip';
     const res = computeNextOccurrence({
       from: now,
       anchor: new Date(existing.anchorAt),
       intervalMinutes: existing.intervalMinutes,
       mode: existing.mode,
+      quietBehavior,
       quietWindow,
       timezone,
     });
 
     const updated: Activity = {
       ...existing,
-      anchorAt: existing.mode === 'relative' ? nowIso : existing.anchorAt,
+      anchorAt:
+        existing.mode === 'relative'
+          ? nowIso
+          : quietBehavior === 'wake' && res.skippedInQuiet.length > 0
+            ? res.nextAt.toISOString()
+            : existing.anchorAt,
       nextDueAt: res.nextAt.toISOString(),
       snoozedUntil: null,
       skippedInQuiet: res.skippedInQuiet.map((d) => d.toISOString()),

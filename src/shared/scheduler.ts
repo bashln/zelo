@@ -1,4 +1,5 @@
 export type ScheduleMode = 'fixed' | 'relative';
+export type QuietBehavior = 'skip' | 'wake';
 
 export interface QuietWindow {
   enabled: boolean;
@@ -13,6 +14,7 @@ export interface ComputeNextInput {
   anchor: Date;
   intervalMinutes: number;
   mode: ScheduleMode;
+  quietBehavior?: QuietBehavior;
   quietWindow: QuietWindow;
   timezone: string;
 }
@@ -85,14 +87,44 @@ function firstCandidateAfter(from: Date, anchor: Date, intervalMinutes: number, 
   return new Date(anchor.getTime() + steps * stepMs);
 }
 
+function nextQuietEndAfter(date: Date, quietWindow: QuietWindow, timezone: string): Date {
+  const endMinute = ((quietWindow.endMinute % 1440) + 1440) % 1440;
+  const currentMinute = getMinutesOfDayInTimezone(date, timezone);
+  let deltaMinutes = endMinute - currentMinute;
+  if (deltaMinutes <= 0) {
+    deltaMinutes += 1440;
+  }
+  // Align to whole minute at quiet window end
+  const baseMs = Math.floor(date.getTime() / MS_PER_MINUTE) * MS_PER_MINUTE;
+  let candidate = new Date(baseMs + deltaMinutes * MS_PER_MINUTE);
+
+  // Guard against DST transitions shifting the wall-clock minute by +-60m
+  for (let i = 0; i < 3; i++) {
+    const actual = getMinutesOfDayInTimezone(candidate, timezone);
+    if (actual === endMinute) break;
+    let fix = endMinute - actual;
+    if (fix > 720) fix -= 1440;
+    if (fix < -720) fix += 1440;
+    candidate = new Date(candidate.getTime() + fix * MS_PER_MINUTE);
+  }
+  return candidate;
+}
+
 export function computeNextOccurrence(input: ComputeNextInput): ComputeNextResult {
   if (!Number.isFinite(input.intervalMinutes) || input.intervalMinutes < 1) {
     throw new Error('intervalMinutes must be at least 1');
   }
 
+  const quietBehavior: QuietBehavior = input.quietBehavior ?? 'skip';
   const stepMs = input.intervalMinutes * MS_PER_MINUTE;
   let candidate = firstCandidateAfter(input.from, input.anchor, input.intervalMinutes, input.mode);
   const skippedInQuiet: Date[] = [];
+
+  if (quietBehavior === 'wake' && isInQuietWindow(candidate, input.quietWindow, input.timezone)) {
+    skippedInQuiet.push(candidate);
+    const wakeAt = nextQuietEndAfter(candidate, input.quietWindow, input.timezone);
+    return { nextAt: wakeAt, skippedInQuiet };
+  }
 
   for (let i = 0; i < MAX_SKIP_ITERATIONS; i++) {
     if (!isInQuietWindow(candidate, input.quietWindow, input.timezone)) {
@@ -123,7 +155,7 @@ export function previewSchedule(
     }
     slots.push({ at: result.nextAt, silenced: false });
     cursorFrom = result.nextAt;
-    if (input.mode === 'relative') {
+    if (input.mode === 'relative' || (input.quietBehavior === 'wake' && result.skippedInQuiet.length > 0)) {
       cursorAnchor = result.nextAt;
     }
   }

@@ -112,11 +112,12 @@ describe('LocalZeloStore (100% offline)', () => {
     expect(relDone?.nextDueAt).toBe(spDate('2026-12-01T17:00:00').toISOString());
   });
 
-  it('defaults appearance to serif + system theme and persists changes', () => {
+  it('defaults quietWindow to disabled and appearance to serif + system theme', () => {
     const storage = createMemoryStorage();
     const store = new LocalZeloStore(storage, TZ);
 
     const initial = store.getSettings();
+    expect(initial.quietWindow.enabled).toBe(false);
     expect(initial.appearance).toEqual({ font: 'serif', theme: 'system' });
 
     store.updateSettings({
@@ -126,6 +127,36 @@ describe('LocalZeloStore (100% offline)', () => {
 
     const reloaded = new LocalZeloStore(storage, TZ);
     expect(reloaded.getSettings().appearance).toEqual({ font: 'sans', theme: 'dark' });
+  });
+
+  it('calculates 8h medicine taken at 14:00 as 22:00 without DND, or 07:00 with wake DND', () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    const now = spDate('2026-12-01T17:20:00');
+
+    // Without DND configured: last taken 14:00 -> next 22:00 today
+    const noDnd = store.createActivity(
+      {
+        title: 'Dipirona',
+        intervalMinutes: 480,
+        mode: 'fixed',
+        lastDoneAt: spDate('2026-12-01T14:00:00').toISOString(),
+      },
+      now,
+    );
+    expect(noDnd.nextDueAt).toBe(spDate('2026-12-01T22:00:00').toISOString());
+
+    // Enable DND 21:00-07:00 -> 8h activity defaults to wake mode -> moves to 07:00 tomorrow
+    store.updateSettings(
+      {
+        timezone: TZ,
+        quietWindow: { enabled: true, startMinute: 21 * 60, endMinute: 7 * 60 },
+        appearance: { font: 'serif', theme: 'system' },
+      },
+      now,
+    );
+    expect(store.getActivity(noDnd.id)?.nextDueAt).toBe(
+      spDate('2026-12-02T07:00:00').toISOString(),
+    );
   });
 
   it('restores an activity snapshot cleanly for Undo', () => {

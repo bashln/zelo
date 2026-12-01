@@ -483,12 +483,12 @@ export function App() {
                 {quietNow && ' · Em silêncio agora'}
               </>
             ) : (
-              <span>Horário de descanso desativado</span>
+              <span>Horário de descanso não configurado</span>
             )}
           </div>
         </div>
         <button type="button" className="link-btn" onClick={() => setShowSettingsSheet(true)}>
-          Editar
+          {settings.quietWindow.enabled ? 'Editar' : 'Configurar'}
         </button>
       </div>
 

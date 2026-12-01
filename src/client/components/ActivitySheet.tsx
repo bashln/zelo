@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import { Clock, Moon, Trash2, X } from 'lucide-react';
 import {
   formatInterval,
+  formatMinutesOfDay,
   previewSchedule,
+  type QuietBehavior,
   type ScheduleMode,
 } from '../../shared/scheduler.js';
 import type {
@@ -55,31 +57,42 @@ export function ActivitySheet({
     Boolean(initial && !PRESETS.some((p) => p.minutes === initial.intervalMinutes)),
   );
   const [mode, setMode] = useState<ScheduleMode>(initial?.mode ?? 'fixed');
-  const [useCustomStart, setUseCustomStart] = useState(Boolean(initial));
-  const [startLocal, setStartLocal] = useState(() =>
-    toLocalDateTimeInput(initial ? new Date(initial.nextDueAt) : new Date()),
+  const [quietBehavior, setQuietBehavior] = useState<QuietBehavior>(
+    initial?.quietBehavior ?? (initial && initial.intervalMinutes >= 480 ? 'wake' : 'skip'),
   );
+  const [quietBehaviorTouched, setQuietBehaviorTouched] = useState(Boolean(initial));
+  const [useLastDone, setUseLastDone] = useState(false);
+  const [lastDoneLocal, setLastDoneLocal] = useState(() => toLocalDateTimeInput(new Date()));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const hours = Math.floor(intervalMinutes / 60);
   const mins = intervalMinutes % 60;
+  const wakeTimeLabel = formatMinutesOfDay(settings.quietWindow.endMinute);
+
+  function selectInterval(minutes: number) {
+    setIntervalMinutes(minutes);
+    if (!quietBehaviorTouched) {
+      setQuietBehavior(minutes >= 480 ? 'wake' : 'skip');
+    }
+  }
 
   const previewSlots = useMemo(() => {
     const safeInterval = Math.max(5, intervalMinutes || 60);
-    const baseDate = useCustomStart && startLocal ? new Date(startLocal) : new Date();
+    const baseDate = useLastDone && lastDoneLocal ? new Date(lastDoneLocal) : new Date();
     const validBase = Number.isNaN(baseDate.getTime()) ? new Date() : baseDate;
 
     return previewSchedule({
-      from: new Date(validBase.getTime() - 1000),
+      from: validBase,
       anchor: validBase,
       intervalMinutes: safeInterval,
       mode,
+      quietBehavior,
       quietWindow: settings.quietWindow,
       timezone: settings.timezone,
       activeCount: 4,
     });
-  }, [intervalMinutes, mode, settings, startLocal, useCustomStart]);
+  }, [intervalMinutes, mode, quietBehavior, settings, lastDoneLocal, useLastDone]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -95,9 +108,9 @@ export function ActivitySheet({
     setSaving(true);
     setError(null);
     try {
-      const firstDueAt =
-        useCustomStart && startLocal && !Number.isNaN(new Date(startLocal).getTime())
-          ? new Date(startLocal).toISOString()
+      const lastDoneAt =
+        useLastDone && lastDoneLocal && !Number.isNaN(new Date(lastDoneLocal).getTime())
+          ? new Date(lastDoneLocal).toISOString()
           : undefined;
 
       await onSave(
@@ -106,7 +119,8 @@ export function ActivitySheet({
           notes: notes.trim(),
           intervalMinutes,
           mode,
-          firstDueAt,
+          quietBehavior,
+          lastDoneAt,
         },
         initial?.id,
       );
@@ -165,7 +179,7 @@ export function ActivitySheet({
                     !showCustomInterval && intervalMinutes === p.minutes ? 'selected' : ''
                   }`}
                   onClick={() => {
-                    setIntervalMinutes(p.minutes);
+                    selectInterval(p.minutes);
                     setShowCustomInterval(false);
                   }}
                 >
@@ -193,7 +207,7 @@ export function ActivitySheet({
                     value={hours}
                     onChange={(e) => {
                       const h = Math.max(0, Number(e.target.value) || 0);
-                      setIntervalMinutes(Math.max(5, h * 60 + mins));
+                      selectInterval(Math.max(5, h * 60 + mins));
                     }}
                   />
                 </div>
@@ -209,7 +223,7 @@ export function ActivitySheet({
                     value={mins}
                     onChange={(e) => {
                       const m = Math.max(0, Math.min(59, Number(e.target.value) || 0));
-                      setIntervalMinutes(Math.max(5, hours * 60 + m));
+                      selectInterval(Math.max(5, hours * 60 + m));
                     }}
                   />
                 </div>
@@ -226,7 +240,7 @@ export function ActivitySheet({
                 onClick={() => setMode('fixed')}
               >
                 <strong>Mesmos horários</strong>
-                <span>Mantém 08h, 12h, 16h, 20h</span>
+                <span>Mantém a grade fixa (ex: 08h, 12h, 16h, 20h)</span>
               </button>
               <button
                 type="button"
@@ -239,21 +253,51 @@ export function ActivitySheet({
             </div>
           </div>
 
+          {settings.quietWindow.enabled && (
+            <div className="field">
+              <label>Se algum alerta cair no descanso</label>
+              <div className="mode-grid">
+                <button
+                  type="button"
+                  className={`mode-card ${quietBehavior === 'skip' ? 'selected' : ''}`}
+                  onClick={() => {
+                    setQuietBehavior('skip');
+                    setQuietBehaviorTouched(true);
+                  }}
+                >
+                  <strong>Pular no descanso</strong>
+                  <span>Segue contando em silêncio (ideal p/ 2h–6h)</span>
+                </button>
+                <button
+                  type="button"
+                  className={`mode-card ${quietBehavior === 'wake' ? 'selected' : ''}`}
+                  onClick={() => {
+                    setQuietBehavior('wake');
+                    setQuietBehaviorTouched(true);
+                  }}
+                >
+                  <strong>Lembrar às {wakeTimeLabel}</strong>
+                  <span>Avisa assim que o descanso termina (ideal p/ 8h–12h)</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="field">
-            <label className="toggle-row" style={{ marginBottom: useCustomStart ? 8 : 0 }}>
-              <span>Escolher horário do próximo alerta</span>
+            <label className="toggle-row" style={{ marginBottom: useLastDone ? 8 : 0 }}>
+              <span>Informar quando fiz a última vez</span>
               <input
                 type="checkbox"
-                checked={useCustomStart}
-                onChange={(e) => setUseCustomStart(e.target.checked)}
+                checked={useLastDone}
+                onChange={(e) => setUseLastDone(e.target.checked)}
               />
             </label>
-            {useCustomStart && (
+            {useLastDone && (
               <input
                 type="datetime-local"
                 className="input ui-font"
-                value={startLocal}
-                onChange={(e) => setStartLocal(e.target.value)}
+                value={lastDoneLocal}
+                onChange={(e) => setLastDoneLocal(e.target.value)}
               />
             )}
           </div>
@@ -261,7 +305,7 @@ export function ActivitySheet({
           <div className="preview-box">
             <div className="preview-title">
               <Clock size={14} />
-              <span>Como vão ficar seus alertas</span>
+              <span>Próximos alertas</span>
             </div>
             <div className="preview-slots">
               {previewSlots.map((slot, idx) => (
@@ -270,7 +314,7 @@ export function ActivitySheet({
                   className={`preview-slot ${slot.silenced ? 'silenced' : ''}`}
                   title={
                     slot.silenced
-                      ? 'Cai no horário de descanso (contado em silêncio)'
+                      ? 'Cai no horário de descanso (silenciado)'
                       : 'Alerta ativo'
                   }
                 >

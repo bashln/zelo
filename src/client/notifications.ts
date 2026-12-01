@@ -66,7 +66,8 @@ export function buildNotificationPlan(
 
     let cursorFrom =
       !Number.isNaN(firstDate.getTime()) && firstDate.getTime() > nowMs ? firstDate : now;
-    const anchor = new Date(activity.anchorAt);
+    let anchor = new Date(activity.anchorAt);
+    const quietBehavior = activity.quietBehavior ?? 'skip';
 
     while (slotIndex < fixedLookahead) {
       const next = computeNextOccurrence({
@@ -74,6 +75,7 @@ export function buildNotificationPlan(
         anchor,
         intervalMinutes: activity.intervalMinutes,
         mode: 'fixed',
+        quietBehavior,
         quietWindow: settings.quietWindow,
         timezone: settings.timezone,
       });
@@ -86,6 +88,9 @@ export function buildNotificationPlan(
         at: next.nextAt,
       });
       cursorFrom = next.nextAt;
+      if (quietBehavior === 'wake' && next.skippedInQuiet.length > 0) {
+        anchor = next.nextAt;
+      }
     }
   }
 

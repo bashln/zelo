@@ -172,6 +172,40 @@ describe('scheduler', () => {
 
       expect(result.nextAt.toISOString()).toBe(spDate('2026-12-01T20:00:00').toISOString());
     });
+
+    it('in wake mode reminds at quiet window end (07:00) for 8h medicine taken at 14:00', () => {
+      const result = computeNextOccurrence({
+        from: spDate('2026-12-01T14:00:00'),
+        anchor: spDate('2026-12-01T14:00:00'),
+        intervalMinutes: 480,
+        mode: 'fixed',
+        quietBehavior: 'wake',
+        quietWindow: overnightDnd,
+        timezone: TZ,
+      });
+
+      expect(result.nextAt.toISOString()).toBe(spDate('2026-12-02T07:00:00').toISOString());
+      expect(result.skippedInQuiet.map((d) => d.toISOString())).toEqual([
+        spDate('2026-12-01T22:00:00').toISOString(),
+      ]);
+    });
+
+    it('in wake mode handles same-day quiet window (13:00-17:00 -> reminds at 17:00)', () => {
+      const result = computeNextOccurrence({
+        from: spDate('2026-12-01T10:00:00'),
+        anchor: spDate('2026-12-01T10:00:00'),
+        intervalMinutes: 240,
+        mode: 'fixed',
+        quietBehavior: 'wake',
+        quietWindow: { enabled: true, startMinute: 13 * 60, endMinute: 17 * 60 },
+        timezone: TZ,
+      });
+
+      expect(result.nextAt.toISOString()).toBe(spDate('2026-12-01T17:00:00').toISOString());
+      expect(result.skippedInQuiet.map((d) => d.toISOString())).toEqual([
+        spDate('2026-12-01T14:00:00').toISOString(),
+      ]);
+    });
   });
 
   describe('previewSchedule', () => {
@@ -192,6 +226,27 @@ describe('scheduler', () => {
         { at: spDate('2026-12-02T04:00:00').toISOString(), quiet: true },
         { at: spDate('2026-12-02T08:00:00').toISOString(), quiet: false },
         { at: spDate('2026-12-02T12:00:00').toISOString(), quiet: false },
+      ]);
+    });
+
+    it('in wake mode continues 8h rhythm from wake-up time (14:00 -> 🌙22:00 -> 07:00 -> 15:00)', () => {
+      const items = previewSchedule({
+        from: spDate('2026-12-01T14:00:00'),
+        anchor: spDate('2026-12-01T14:00:00'),
+        intervalMinutes: 480,
+        mode: 'fixed',
+        quietBehavior: 'wake',
+        quietWindow: { enabled: true, startMinute: 21 * 60, endMinute: 7 * 60 },
+        timezone: TZ,
+        activeCount: 3,
+      });
+
+      expect(items.map((item) => ({ at: item.at.toISOString(), quiet: item.silenced }))).toEqual([
+        { at: spDate('2026-12-01T22:00:00').toISOString(), quiet: true },
+        { at: spDate('2026-12-02T07:00:00').toISOString(), quiet: false },
+        { at: spDate('2026-12-02T15:00:00').toISOString(), quiet: false },
+        { at: spDate('2026-12-02T23:00:00').toISOString(), quiet: true },
+        { at: spDate('2026-12-03T07:00:00').toISOString(), quiet: false },
       ]);
     });
   });
