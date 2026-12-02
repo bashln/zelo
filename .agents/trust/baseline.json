@@ -1,0 +1,18 @@
+{
+  "typecheck": {
+    "hash": "2a6ba8ff0f2e",
+    "status": 0
+  },
+  "unit-tests": {
+    "hash": "4779609877fa",
+    "status": 0
+  },
+  "web-build": {
+    "hash": "404f573f71bf",
+    "status": 0
+  },
+  "whitespace": {
+    "hash": "e3b0c44298fc",
+    "status": 0
+  }
+}

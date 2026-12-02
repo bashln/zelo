@@ -1,0 +1,4 @@
+whitespace	git diff --check
+typecheck	npm run typecheck
+unit-tests	npm test
+web-build	npm run build
