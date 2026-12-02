@@ -1,6 +1,20 @@
 export type ScheduleMode = 'fixed' | 'relative';
 export type QuietBehavior = 'skip' | 'wake' | 'ignore';
 
+export const DAILY_FREQUENCY_PRESETS = [2, 4, 6, 8] as const;
+export type DailyFrequency = (typeof DAILY_FREQUENCY_PRESETS)[number];
+
+export function isDailyFrequency(value: unknown): value is DailyFrequency {
+  return (
+    typeof value === 'number' &&
+    (DAILY_FREQUENCY_PRESETS as readonly number[]).includes(value)
+  );
+}
+
+export function intervalMinutesFromTimesPerDay(timesPerDay: DailyFrequency): number {
+  return 1440 / timesPerDay;
+}
+
 export interface QuietWindow {
   enabled: boolean;
   /** Minutes from 00:00 (0..1439) */
@@ -173,6 +187,52 @@ export function formatInterval(intervalMinutes: number): string {
   if (hours === 0) return `${minutes} min`;
   if (minutes === 0) return `${hours}h`;
   return `${hours}h ${minutes}min`;
+}
+
+export function formatFrequency(intervalMinutes: number, timesPerDay?: DailyFrequency): string {
+  if (timesPerDay) {
+    return `${timesPerDay}x ao dia (${formatInterval(intervalMinutes)})`;
+  }
+  return `A cada ${formatInterval(intervalMinutes)}`;
+}
+
+export function resolveStartTimeDate(
+  hhmm: string,
+  mode: ScheduleMode,
+  intervalMinutes: number,
+  now: Date,
+): Date {
+  const targetMinutes = parseTimeToMinutes(hhmm);
+  const candidate = new Date(now.getTime());
+  candidate.setHours(Math.floor(targetMinutes / 60), targetMinutes % 60, 0, 0);
+
+  if (candidate.getTime() > now.getTime()) {
+    return candidate;
+  }
+
+  if (mode === 'fixed') {
+    const stepMs = intervalMinutes * MS_PER_MINUTE;
+    const steps = Math.floor((now.getTime() - candidate.getTime()) / stepMs) + 1;
+    return new Date(candidate.getTime() + steps * stepMs);
+  }
+
+  const tomorrow = new Date(candidate.getTime());
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return tomorrow;
+}
+
+export function resolveLastDoneTimeDate(hhmm: string, now: Date): Date {
+  const targetMinutes = parseTimeToMinutes(hhmm);
+  const candidate = new Date(now.getTime());
+  candidate.setHours(Math.floor(targetMinutes / 60), targetMinutes % 60, 0, 0);
+
+  if (candidate.getTime() <= now.getTime()) {
+    return candidate;
+  }
+
+  const yesterday = new Date(candidate.getTime());
+  yesterday.setDate(yesterday.getDate() - 1);
+  return yesterday;
 }
 
 export function formatMinutesOfDay(totalMinutes: number): string {

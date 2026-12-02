@@ -185,6 +185,48 @@ describe('LocalZeloStore (100% offline)', () => {
     expect(restored?.skippedInQuiet).toEqual([]);
     expect(restored?.lastCompletedAt).toBeNull();
   });
+
+  it('persists timesPerDay, derives intervalMinutes, and clears timesPerDay when switching back to interval', () => {
+    const storage = createMemoryStorage();
+    const store = new LocalZeloStore(storage, TZ);
+    const now = spDate('2026-12-01T07:00:00');
+
+    const water = store.createActivity(
+      {
+        title: 'Beber água',
+        intervalMinutes: 180,
+        timesPerDay: 8,
+        mode: 'fixed',
+        firstDueAt: spDate('2026-12-01T08:00:00').toISOString(),
+      },
+      now,
+    );
+
+    expect(water.timesPerDay).toBe(8);
+    expect(water.intervalMinutes).toBe(180);
+    expect(water.nextDueAt).toBe(spDate('2026-12-01T08:00:00').toISOString());
+
+    // Notification body reflects daily frequency
+    const plan = buildNotificationPlan([water], store.getSettings(), now, 2);
+    expect(plan[0]?.body).toContain('8x ao dia (3h)');
+    expect(plan.map((item) => item.at.toISOString())).toEqual([
+      spDate('2026-12-01T08:00:00').toISOString(),
+      spDate('2026-12-01T11:00:00').toISOString(),
+    ]);
+
+    // Pausing preserves timesPerDay
+    const paused = store.updateActivity(water.id, { paused: true }, now);
+    expect(paused?.timesPerDay).toBe(8);
+
+    // Switching to interval mode clears timesPerDay
+    const asInterval = store.updateActivity(
+      water.id,
+      { paused: false, intervalMinutes: 120, timesPerDay: null },
+      now,
+    );
+    expect(asInterval?.timesPerDay).toBeUndefined();
+    expect(asInterval?.intervalMinutes).toBe(120);
+  });
 });
 
 describe('Android LocalNotifications planner', () => {
