@@ -51,7 +51,8 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/zelo-release.jks
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > /tmp/zelo-release.jks
+            echo "Keystore decoded ($(wc -c < /tmp/zelo-release.jks) bytes)"
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
