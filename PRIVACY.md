@@ -6,7 +6,10 @@ O **Zelo** foi construído para ser **100% offline por arquitetura**. Nós não 
 
 ## 1. Quais dados coletamos?
 
-**Nenhum.** O aplicativo **não solicita nem a permissão `INTERNET`** no Android, o que impede tecnicamente qualquer envio de dados pela rede.
+**Nenhum.** O aplicativo funciona **100% offline no uso diário** — rotinas, horários e notificações nunca saem do aparelho.
+
+- A permissão `INTERNET` é usada **exclusivamente sob demanda**, somente quando você toca em *Ajustes → Atualizações do Zelo → Verificar/Atualizar* para consultar e baixar uma nova versão oficial em `github.com/bashln/zelo`.
+- Não há verificação automática em segundo plano ao abrir o app, e a telemetria do plugin de atualização está desativada (`statsUrl: ''`).
 
 ## 2. Onde ficam os seus dados?
 
@@ -26,8 +29,9 @@ O Zelo solicita apenas o estritamente necessário para disparar lembretes locais
 | `SCHEDULE_EXACT_ALARM` | Disparar lembretes no horário exato, mesmo com economia de bateria |
 | `RECEIVE_BOOT_COMPLETED` | Reagendar seus lembretes locais após reiniciar o celular |
 | `WAKE_LOCK` | Acordar o agendador de notificações no instante do alerta |
+| `INTERNET` | Exclusivo para verificação/atualização OTA sob demanda via GitHub Releases (`github.com/bashln/zelo`) |
 
-Nenhuma permissão de internet, localização, contatos, câmera, microfone ou arquivos externos é solicitada.
+Nenhuma permissão de localização, contatos, câmera, microfone ou arquivos externos é solicitada.
 
 ## 4. Como apagar seus dados (LGPD)
 

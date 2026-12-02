@@ -46,6 +46,12 @@ import {
   registerNativeBackButton,
   syncNativeSystemBars,
 } from './nativeBridge.js';
+import {
+  applyOtaUpdate,
+  checkForOtaUpdate,
+  notifyOtaAppReady,
+  type OtaUpdateInfo,
+} from './ota.js';
 import { ActivitySheet } from './components/ActivitySheet.js';
 import { SettingsSheet } from './components/SettingsSheet.js';
 
@@ -76,6 +82,9 @@ export function App() {
 
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [editingActivity, setEditingActivity] = useState<Activity | null | undefined>(undefined);
+  const [otaUpdate, setOtaUpdate] = useState<OtaUpdateInfo | null>(null);
+  const [otaBusy, setOtaBusy] = useState(false);
+  const [otaMessage, setOtaMessage] = useState<string | null>(null);
 
   // Sync font, theme, and Android system bars on <html>
   useEffect(() => {
@@ -173,6 +182,9 @@ export function App() {
   useEffect(() => {
     let active = true;
     let disposeNotifications: (() => void) | null = null;
+
+    // Confirm local bundle health to CapacitorUpdater (zero network requests)
+    void notifyOtaAppReady();
 
     void initNativeNotifications((activityId, actionId) => {
       if (actionId === 'done') {
@@ -322,6 +334,45 @@ export function App() {
   async function handleTestNotification() {
     await scheduleTestLocalNotification();
     showToast('Alerta de teste agendado para daqui 5 segundos!');
+  }
+
+  async function handleCheckOta() {
+    setOtaBusy(true);
+    setOtaMessage('Verificando atualizações...');
+    try {
+      const res = await checkForOtaUpdate();
+      if (res.status === 'update-available') {
+        setOtaUpdate(res);
+        setOtaMessage(`Nova versão v${res.version} verificada (SHA-256) e pronta.`);
+      } else if (res.status === 'up-to-date') {
+        setOtaUpdate(null);
+        setOtaMessage('Você já está na versão mais recente.');
+      } else {
+        setOtaMessage(res.reason);
+      }
+    } finally {
+      setOtaBusy(false);
+    }
+  }
+
+  async function handleApplyOta() {
+    if (!otaUpdate) return;
+    if (!isNativeAndroid()) {
+      showToast('Atualização OTA só é aplicada no app Android.');
+      return;
+    }
+    setOtaBusy(true);
+    setOtaMessage(`Baixando e validando v${otaUpdate.version}...`);
+    try {
+      await applyOtaUpdate(otaUpdate);
+      showToast(`Zelo atualizado para v${otaUpdate.version}!`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Falha ao baixar atualização.';
+      setOtaMessage(msg);
+      showToast(msg);
+    } finally {
+      setOtaBusy(false);
+    }
   }
 
   async function handleOpenExactAlarmSettings() {
@@ -689,6 +740,9 @@ export function App() {
           notifStatus={notifStatus}
           exactAlarmStatus={exactAlarmStatus}
           activityCount={activities.length}
+          otaUpdate={otaUpdate}
+          otaBusy={otaBusy}
+          otaMessage={otaMessage}
           onClose={() => setShowSettingsSheet(false)}
           onUpdateSettings={async (next) => {
             store.updateSettings(next);
@@ -697,6 +751,8 @@ export function App() {
           onEnableNotifications={handleEnableNotifications}
           onOpenExactAlarmSettings={handleOpenExactAlarmSettings}
           onTestNotification={handleTestNotification}
+          onCheckOta={handleCheckOta}
+          onApplyOta={handleApplyOta}
           onClearAllData={handleClearAllData}
         />
       )}

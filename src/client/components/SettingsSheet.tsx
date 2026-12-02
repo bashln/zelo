@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { BellRing, Moon, Shield, Trash2, X } from 'lucide-react';
+import { BellRing, Download, Moon, Shield, Trash2, X } from 'lucide-react';
 import { formatMinutesOfDay, parseTimeToMinutes } from '../../shared/scheduler.js';
 import type { FontPreference, Settings, ThemePreference } from '../../shared/types.js';
 import type { ExactAlarmStatus, NativeNotificationStatus } from '../notifications.js';
-import { APP_VERSION } from '../version.js';
+import { APP_VERSION, type OtaUpdateInfo } from '../ota.js';
 import { Switch } from './Switch.js';
 
 interface SettingsSheetProps {
@@ -11,11 +11,16 @@ interface SettingsSheetProps {
   notifStatus: NativeNotificationStatus;
   exactAlarmStatus: ExactAlarmStatus;
   activityCount: number;
+  otaUpdate: OtaUpdateInfo | null;
+  otaBusy: boolean;
+  otaMessage: string | null;
   onClose: () => void;
   onUpdateSettings: (settings: Settings) => Promise<void>;
   onEnableNotifications: () => Promise<void>;
   onOpenExactAlarmSettings: () => Promise<void>;
   onTestNotification: () => Promise<void>;
+  onCheckOta: () => Promise<void>;
+  onApplyOta: () => Promise<void>;
   onClearAllData: () => Promise<void>;
 }
 
@@ -30,11 +35,16 @@ export function SettingsSheet({
   notifStatus,
   exactAlarmStatus,
   activityCount,
+  otaUpdate,
+  otaBusy,
+  otaMessage,
   onClose,
   onUpdateSettings,
   onEnableNotifications,
   onOpenExactAlarmSettings,
   onTestNotification,
+  onCheckOta,
+  onApplyOta,
   onClearAllData,
 }: SettingsSheetProps) {
   const [startTime, setStartTime] = useState(formatMinutesOfDay(settings.quietWindow.startMinute));
@@ -106,6 +116,40 @@ export function SettingsSheet({
         </div>
 
         <div className="sheet-body">
+          <div className="preview-box">
+            <div className="preview-title">
+              <Download size={14} />
+              <span>Atualizações do Zelo (v{APP_VERSION})</span>
+            </div>
+            <div className="settings-inline-row">
+              <span className="settings-muted-copy">
+                {otaMessage ??
+                  (otaUpdate
+                    ? `Nova versão v${otaUpdate.version} verificada (SHA-256).`
+                    : 'Verifica sob demanda via GitHub (SHA-256).')}
+              </span>
+              {otaUpdate ? (
+                <button
+                  type="button"
+                  className="btn-tonal-sm"
+                  disabled={otaBusy}
+                  onClick={() => void onApplyOta()}
+                >
+                  {otaBusy ? 'Baixando...' : 'Atualizar'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="preset-btn"
+                  disabled={otaBusy}
+                  onClick={() => void onCheckOta()}
+                >
+                  {otaBusy ? 'Verificando...' : 'Verificar'}
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="field">
             <label className="field-label-icon">
               <Moon size={14} />
@@ -172,6 +216,40 @@ export function SettingsSheet({
             )}
           </div>
 
+          <div className="preview-box">
+            <div className="preview-title">
+              <Download size={14} />
+              <span>Atualizações do Zelo (v{APP_VERSION})</span>
+            </div>
+            <div className="settings-inline-row">
+              <span className="settings-muted-copy">
+                {otaMessage ??
+                  (otaUpdate
+                    ? `Nova versão v${otaUpdate.version} verificada (SHA-256).`
+                    : 'Verifica sob demanda via GitHub (SHA-256).')}
+              </span>
+              {otaUpdate ? (
+                <button
+                  type="button"
+                  className="btn-tonal-sm"
+                  disabled={otaBusy}
+                  onClick={() => void onApplyOta()}
+                >
+                  {otaBusy ? 'Baixando...' : 'Atualizar'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="preset-btn"
+                  disabled={otaBusy}
+                  onClick={() => void onCheckOta()}
+                >
+                  {otaBusy ? 'Verificando...' : 'Verificar'}
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="field">
             <label>Fonte do aplicativo</label>
             <div className="segmented">
@@ -191,6 +269,40 @@ export function SettingsSheet({
               >
                 Aa · Sans (Inter)
               </button>
+            </div>
+          </div>
+
+          <div className="preview-box">
+            <div className="preview-title">
+              <Download size={14} />
+              <span>Atualizações do Zelo (v{APP_VERSION})</span>
+            </div>
+            <div className="settings-inline-row">
+              <span className="settings-muted-copy">
+                {otaMessage ??
+                  (otaUpdate
+                    ? `Nova versão v${otaUpdate.version} verificada (SHA-256).`
+                    : 'Verifica sob demanda via GitHub (SHA-256).')}
+              </span>
+              {otaUpdate ? (
+                <button
+                  type="button"
+                  className="btn-tonal-sm"
+                  disabled={otaBusy}
+                  onClick={() => void onApplyOta()}
+                >
+                  {otaBusy ? 'Baixando...' : 'Atualizar'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="preset-btn"
+                  disabled={otaBusy}
+                  onClick={() => void onCheckOta()}
+                >
+                  {otaBusy ? 'Verificando...' : 'Verificar'}
+                </button>
+              )}
             </div>
           </div>
 
@@ -270,6 +382,40 @@ export function SettingsSheet({
                 Prévia no navegador. Os alertas nativos ativam automaticamente no Android.
               </span>
             )}
+          </div>
+
+          <div className="preview-box">
+            <div className="preview-title">
+              <Download size={14} />
+              <span>Atualizações do Zelo (v{APP_VERSION})</span>
+            </div>
+            <div className="settings-inline-row">
+              <span className="settings-muted-copy">
+                {otaMessage ??
+                  (otaUpdate
+                    ? `Nova versão v${otaUpdate.version} verificada (SHA-256).`
+                    : 'Verifica sob demanda via GitHub (SHA-256).')}
+              </span>
+              {otaUpdate ? (
+                <button
+                  type="button"
+                  className="btn-tonal-sm"
+                  disabled={otaBusy}
+                  onClick={() => void onApplyOta()}
+                >
+                  {otaBusy ? 'Baixando...' : 'Atualizar'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="preset-btn"
+                  disabled={otaBusy}
+                  onClick={() => void onCheckOta()}
+                >
+                  {otaBusy ? 'Verificando...' : 'Verificar'}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="field">

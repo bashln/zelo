@@ -16,9 +16,6 @@ function read(relPath) {
 
 const manifest = read('android/app/src/main/AndroidManifest.xml');
 if (manifest) {
-  if (manifest.includes('android.permission.INTERNET')) {
-    failures.push('AndroidManifest.xml não pode declarar android.permission.INTERNET');
-  }
   if (!manifest.includes('android:allowBackup="false"')) {
     failures.push('AndroidManifest.xml deve definir android:allowBackup="false"');
   }
@@ -35,19 +32,34 @@ if (netConfig && !netConfig.includes('cleartextTrafficPermitted="false"')) {
   failures.push('network_security_config.xml deve definir cleartextTrafficPermitted="false"');
 }
 
-const pkg = read('package.json');
-if (pkg && pkg.includes('@capgo/capacitor-updater')) {
-  failures.push('package.json não pode incluir @capgo/capacitor-updater');
+const capConfig = read('capacitor.config.ts');
+if (capConfig) {
+  if (!capConfig.includes('autoUpdate: false')) {
+    failures.push('capacitor.config.ts deve definir CapacitorUpdater.autoUpdate: false');
+  }
+  if (!capConfig.includes("statsUrl: ''")) {
+    failures.push("capacitor.config.ts deve desativar telemetria com statsUrl: ''");
+  }
 }
 
-const pluginsJson = read('android/app/src/main/assets/capacitor.plugins.json');
-if (pluginsJson && pluginsJson.includes('capacitor-updater')) {
-  failures.push('capacitor.plugins.json não pode registrar capacitor-updater');
+const otaSource = read('src/client/ota.ts');
+if (otaSource) {
+  if (!otaSource.includes('https://github.com/${GITHUB_REPO}/releases/download/')) {
+    failures.push('src/client/ota.ts deve restringir downloads ao repositório oficial via HTTPS');
+  }
+  if (!otaSource.includes('SHA256_HEX_RE')) {
+    failures.push('src/client/ota.ts deve exigir assinatura SHA-256');
+  }
 }
 
 const distIndex = read('dist/index.html');
-if (distIndex && !distIndex.includes('http-equiv="Content-Security-Policy"')) {
-  failures.push('dist/index.html precisa incluir Content-Security-Policy');
+if (distIndex) {
+  if (!distIndex.includes('http-equiv="Content-Security-Policy"')) {
+    failures.push('dist/index.html precisa incluir Content-Security-Policy');
+  }
+  if (distIndex.includes('connect-src *') || distIndex.includes('unsafe-eval')) {
+    failures.push('dist/index.html não pode usar connect-src * ou unsafe-eval na CSP');
+  }
 }
 
 read('PRIVACY.md');

@@ -43,6 +43,11 @@ jobs:
       - name: Build web assets & sync Capacitor Android
         run: npm run android:sync
 
+      - name: Package OTA bundle zip
+        run: |
+          mkdir -p release-assets
+          (cd dist && zip -r "../release-assets/zelo-ota-v${{ steps.meta.outputs.version }}.zip" .)
+
       - name: Security & privacy invariants check
         run: |
           node scripts/check-security-invariants.mjs
@@ -109,8 +114,8 @@ jobs:
             "$AAPT2" dump badging "$APK_OUT" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|application-label:|uses-permission:)" || true
           } | tee release-assets/apk-audit.txt
 
-          if "$AAPT2" dump permissions "$APK_OUT" | grep -q "android.permission.INTERNET"; then
-            echo "::error::Compiled APK contains android.permission.INTERNET!"
+          if "$AAPT2" dump permissions "$APK_OUT" | grep -E "uses-permission:" | grep -vqE "POST_NOTIFICATIONS|SCHEDULE_EXACT_ALARM|RECEIVE_BOOT_COMPLETED|WAKE_LOCK|INTERNET|VIBRATE"; then
+            echo "::error::Compiled APK contains unexpected permissions!"
             exit 1
           fi
 
@@ -129,7 +134,7 @@ jobs:
             "$APKSIGNER" verify --verbose "$APK_OUT" | tee -a release-assets/apk-audit.txt
           fi
 
-          (cd release-assets && sha256sum *.apk > SHA256SUMS.txt)
+          (cd release-assets && sha256sum *.apk *.zip > SHA256SUMS.txt)
           ls -lh release-assets/
           cat release-assets/SHA256SUMS.txt
 
