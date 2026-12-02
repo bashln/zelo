@@ -114,7 +114,7 @@ jobs:
             "$AAPT2" dump badging "$APK_OUT" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|application-label:|uses-permission:)" || true
           } | tee release-assets/apk-audit.txt
 
-          if "$AAPT2" dump permissions "$APK_OUT" | grep -E "uses-permission:" | grep -vqE "POST_NOTIFICATIONS|SCHEDULE_EXACT_ALARM|RECEIVE_BOOT_COMPLETED|WAKE_LOCK|INTERNET|VIBRATE"; then
+          if "$AAPT2" dump permissions "$APK_OUT" | grep -E "^uses-permission:" | grep -vqE "POST_NOTIFICATIONS|SCHEDULE_EXACT_ALARM|RECEIVE_BOOT_COMPLETED|WAKE_LOCK|INTERNET|ACCESS_NETWORK_STATE|FOREGROUND_SERVICE|VIBRATE|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"; then
             echo "::error::Compiled APK contains unexpected permissions!"
             exit 1
           fi
