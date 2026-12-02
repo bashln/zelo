@@ -1,14 +1,22 @@
 {
+  "prod-audit": {
+    "hash": "6d8c5c8f3d76",
+    "status": 0
+  },
+  "security-invariants": {
+    "hash": "5d51cf80d44e",
+    "status": 0
+  },
   "typecheck": {
-    "hash": "2a6ba8ff0f2e",
+    "hash": "ba163945f992",
     "status": 0
   },
   "unit-tests": {
-    "hash": "4779609877fa",
+    "hash": "974a1fcc5636",
     "status": 0
   },
   "web-build": {
-    "hash": "404f573f71bf",
+    "hash": "4a3ab0249737",
     "status": 0
   },
   "whitespace": {

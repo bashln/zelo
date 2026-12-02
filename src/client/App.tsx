@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronRight,
+  Clock,
   Moon,
-  Pause,
-  Pencil,
   Play,
   Plus,
   Settings as SettingsIcon,
@@ -16,56 +16,42 @@ import {
 } from '../shared/scheduler.js';
 import type {
   Activity,
+  ActivityEvent,
   CreateActivityInput,
   Settings,
   UpdateActivityInput,
 } from '../shared/types.js';
+import {
+  describeDueState,
+  formatActivityMemory,
+  formatClock,
+  formatCompactQuietRange,
+  formatHomeSummary,
+} from './activityDisplay.js';
 import { createBrowserStore, type LocalZeloStore } from './localStore.js';
 import {
+  cancelAllLocalNotifications,
   capacitorNotificationDriver,
+  checkNativeExactAlarmStatus,
   initNativeNotifications,
   isNativeAndroid,
+  openNativeExactAlarmSettings,
   requestNativeNotificationPermission,
   scheduleTestLocalNotification,
   syncLocalNotifications,
+  type ExactAlarmStatus,
   type NativeNotificationStatus,
 } from './notifications.js';
 import {
-  applyOtaUpdate,
-  checkForOtaUpdate,
-  notifyOtaAppReady,
-  type OtaUpdateInfo,
-} from './ota.js';
+  registerNativeBackButton,
+  syncNativeSystemBars,
+} from './nativeBridge.js';
 import { ActivitySheet } from './components/ActivitySheet.js';
 import { SettingsSheet } from './components/SettingsSheet.js';
 
 interface ToastState {
   message: string;
   undoSnapshot?: Activity;
-}
-
-function formatClock(iso: string, timezone: string): string {
-  return new Intl.DateTimeFormat('pt-BR', {
-    timeZone: timezone,
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(iso));
-}
-
-function formatRelative(iso: string, nowMs: number): { text: string; isDue: boolean } {
-  const diffMin = Math.round((new Date(iso).getTime() - nowMs) / 60_000);
-  if (diffMin <= 0) {
-    const overdue = Math.abs(diffMin);
-    if (overdue < 1) return { text: 'Na hora', isDue: true };
-    if (overdue < 60) return { text: `Há ${overdue} min`, isDue: true };
-    const h = Math.floor(overdue / 60);
-    const m = overdue % 60;
-    return { text: `Há ${h}h${m ? ` ${m}m` : ''}`, isDue: true };
-  }
-  if (diffMin < 60) return { text: `em ${diffMin} min`, isDue: false };
-  const h = Math.floor(diffMin / 60);
-  const m = diffMin % 60;
-  return { text: `em ${h}h${m ? ` ${m}m` : ''}`, isDue: false };
 }
 
 export function App() {
@@ -77,26 +63,78 @@ export function App() {
 
   const [settings, setSettings] = useState<Settings>(() => store.getSettings());
   const [activities, setActivities] = useState<Activity[]>(() => store.listActivities());
+  const [events, setEvents] = useState<ActivityEvent[]>(() => store.listRecentEvents(100));
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [notifStatus, setNotifStatus] = useState<NativeNotificationStatus>(
     isNativeAndroid() ? 'prompt' : 'web-preview',
+  );
+  const [exactAlarmStatus, setExactAlarmStatus] = useState<ExactAlarmStatus>(
+    isNativeAndroid() ? 'granted' : 'web-preview',
   );
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [editingActivity, setEditingActivity] = useState<Activity | null | undefined>(undefined);
-  const [otaUpdate, setOtaUpdate] = useState<OtaUpdateInfo | null>(null);
-  const [otaBusy, setOtaBusy] = useState(false);
-  const [otaMessage, setOtaMessage] = useState<string | null>(null);
 
-  // Sync font & theme attributes on <html>
+  // Sync font, theme, and Android system bars on <html>
   useEffect(() => {
     const font = settings.appearance?.font ?? 'serif';
     const theme = settings.appearance?.theme ?? 'system';
     document.documentElement.dataset.font = font;
     document.documentElement.dataset.theme = theme;
+
+    const media = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const syncBars = () => {
+      void syncNativeSystemBars(theme, Boolean(media?.matches));
+    };
+    syncBars();
+
+    media?.addEventListener?.('change', syncBars);
+    return () => {
+      media?.removeEventListener?.('change', syncBars);
+    };
   }, [settings.appearance]);
+
+  // Close open sheets via Android Back button or keyboard Escape
+  const closeTopSheetRef = useRef<() => boolean>(() => false);
+  closeTopSheetRef.current = () => {
+    if (editingActivity !== undefined) {
+      setEditingActivity(undefined);
+      return true;
+    }
+    if (showSettingsSheet) {
+      setShowSettingsSheet(false);
+      return true;
+    }
+    return false;
+  };
+
+  useEffect(() => {
+    let cleanupNative: (() => void) | null = null;
+    let active = true;
+
+    void registerNativeBackButton(() => closeTopSheetRef.current()).then((dispose) => {
+      if (!active) {
+        dispose();
+      } else {
+        cleanupNative = dispose;
+      }
+    });
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        closeTopSheetRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      active = false;
+      cleanupNative?.();
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
   const showToast = useCallback((message: string, undoSnapshot?: Activity) => {
     if (toastTimerRef.current !== null) {
@@ -115,6 +153,7 @@ export function App() {
       const nextList = store.listActivities();
       setSettings(nextSettings);
       setActivities(nextList);
+      setEvents(store.listRecentEvents(100));
 
       const effectiveStatus = statusOverride ?? notifStatus;
       if (isNativeAndroid() && effectiveStatus === 'granted') {
@@ -128,19 +167,12 @@ export function App() {
     [notifStatus, store],
   );
 
+  const refreshAndSyncRef = useRef(refreshAndSync);
+  refreshAndSyncRef.current = refreshAndSync;
+
   useEffect(() => {
     let active = true;
-    void notifyOtaAppReady();
-
-    // Silent background OTA check (never interrupts offline usage)
-    const otaTimer = window.setTimeout(() => {
-      void checkForOtaUpdate().then((res) => {
-        if (!active) return;
-        if (res.status === 'update-available') {
-          setOtaUpdate(res);
-        }
-      });
-    }, 3000);
+    let disposeNotifications: (() => void) | null = null;
 
     void initNativeNotifications((activityId, actionId) => {
       if (actionId === 'done') {
@@ -148,10 +180,15 @@ export function App() {
       } else if (actionId === 'snooze_15') {
         store.snoozeActivity(activityId, 15);
       }
-      void refreshAndSync('granted');
-    }).then((status) => {
-      if (!active) return;
+      void refreshAndSyncRef.current('granted');
+    }).then(({ status, exactAlarm, dispose }) => {
+      if (!active) {
+        dispose();
+        return;
+      }
+      disposeNotifications = dispose;
       setNotifStatus(status);
+      setExactAlarmStatus(exactAlarm);
       if (status === 'granted') {
         void syncLocalNotifications(
           store.listActivities(),
@@ -162,16 +199,24 @@ export function App() {
     });
 
     const tick = window.setInterval(() => setNowMs(Date.now()), 30_000);
-    const onFocus = () => setNowMs(Date.now());
+    const onFocus = () => {
+      setNowMs(Date.now());
+      if (isNativeAndroid()) {
+        void checkNativeExactAlarmStatus().then((nextExact) => {
+          if (!active) return;
+          setExactAlarmStatus(nextExact);
+        });
+      }
+    };
     window.addEventListener('focus', onFocus);
 
     return () => {
       active = false;
-      window.clearTimeout(otaTimer);
+      disposeNotifications?.();
       window.clearInterval(tick);
       window.removeEventListener('focus', onFocus);
     };
-  }, [refreshAndSync, store]);
+  }, [store]);
 
   const quietNow = useMemo(
     () => isInQuietWindow(new Date(nowMs), settings.quietWindow, settings.timezone),
@@ -209,8 +254,13 @@ export function App() {
   }
 
   async function handleDeleteActivity(id: string) {
+    const existing = store.getActivity(id);
+    const snapshot = existing ? structuredClone(existing) : undefined;
     store.deleteActivity(id);
-    showToast('Rotina removida.');
+    showToast(
+      existing ? `"${existing.title}" removida.` : 'Rotina removida.',
+      snapshot,
+    );
     await refreshAndSync();
   }
 
@@ -274,43 +324,29 @@ export function App() {
     showToast('Alerta de teste agendado para daqui 5 segundos!');
   }
 
-  async function handleCheckOta() {
-    setOtaBusy(true);
-    setOtaMessage('Verificando atualizações...');
-    try {
-      const res = await checkForOtaUpdate();
-      if (res.status === 'update-available') {
-        setOtaUpdate(res);
-        setOtaMessage(`Nova versão v${res.version} pronta para instalar.`);
-      } else if (res.status === 'up-to-date') {
-        setOtaUpdate(null);
-        setOtaMessage('Você já está na versão mais recente.');
-      } else {
-        setOtaMessage(res.reason);
-      }
-    } finally {
-      setOtaBusy(false);
+  async function handleOpenExactAlarmSettings() {
+    const nextExact = await openNativeExactAlarmSettings();
+    setExactAlarmStatus(nextExact);
+    if (nextExact === 'granted') {
+      await refreshAndSync();
+      showToast('Alarmes exatos ativados!');
     }
   }
 
-  async function handleApplyOta() {
-    if (!otaUpdate) return;
-    if (!isNativeAndroid()) {
-      showToast('Atualização OTA só é aplicada no app Android.');
-      return;
+  async function handleClearAllData() {
+    store.clearAllData();
+    if (isNativeAndroid()) {
+      try {
+        await cancelAllLocalNotifications(capacitorNotificationDriver);
+      } catch (err) {
+        console.error('[zelo] failed to cancel local notifications on clear:', err);
+      }
     }
-    setOtaBusy(true);
-    setOtaMessage(`Baixando v${otaUpdate.version}...`);
-    try {
-      await applyOtaUpdate(otaUpdate);
-      showToast(`Zelo atualizado para v${otaUpdate.version}!`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Falha ao baixar atualização.';
-      setOtaMessage(msg);
-      showToast(msg);
-    } finally {
-      setOtaBusy(false);
-    }
+    setSettings(store.getSettings());
+    setActivities([]);
+    setEvents([]);
+    setShowSettingsSheet(false);
+    showToast('Todos os dados foram apagados deste aparelho.');
   }
 
   async function handleQuickTemplate(
@@ -324,88 +360,112 @@ export function App() {
   }
 
   const tz = settings.timezone;
-  const activeCount = dueList.length + upcomingList.length;
+  const homeSummary = useMemo(
+    () => formatHomeSummary({ dueList, upcomingList, nowMs, timezone: tz }),
+    [dueList, upcomingList, nowMs, tz],
+  );
 
   function renderCard(activity: Activity) {
     const effectiveDue = activity.snoozedUntil ?? activity.nextDueAt;
-    const rel = formatRelative(effectiveDue, nowMs);
+    const dueState = describeDueState(effectiveDue, nowMs, tz);
     const skippedTimes = activity.skippedInQuiet.map((iso) => formatClock(iso, tz));
     const modeLabel = activity.mode === 'fixed' ? 'Mesmos horários' : 'Após fazer';
+    const memoryLine = formatActivityMemory(activity, events, nowMs, tz);
+
+    const cardStateClass = activity.paused
+      ? 'is-paused'
+      : dueState.kind === 'overdue'
+        ? 'is-overdue'
+        : dueState.kind === 'due-now'
+          ? 'is-due'
+          : 'is-upcoming';
+
+    const showTimeline =
+      !activity.paused &&
+      (skippedTimes.length > 0 ||
+        Boolean(activity.snoozedUntil) ||
+        (settings.quietWindow.enabled && activity.quietBehavior === 'ignore'));
 
     return (
-      <article
-        key={activity.id}
-        className={`activity-card ${!activity.paused && rel.isDue ? 'is-due' : ''} ${
-          activity.paused ? 'is-paused' : ''
-        }`}
-      >
-        <div className="card-header-row">
-          <div className="card-title-col">
-            <h3 className="card-title">{activity.title}</h3>
-            <p className="card-sub">
-              {activity.notes ? `${activity.notes} · ` : ''}
-              {formatFrequency(activity.intervalMinutes, activity.timesPerDay)} · {modeLabel}
-            </p>
-          </div>
-          {!activity.paused ? (
-            <div className="card-time-col">
-              <div className="due-time">{formatClock(effectiveDue, tz)}</div>
-              <div className={`due-relative ${rel.isDue ? 'urgent' : ''}`}>{rel.text}</div>
+      <article key={activity.id} className={`activity-card ${cardStateClass}`}>
+        <div className="card-top-wrap">
+          <button
+            type="button"
+            className="card-tap-area"
+            onClick={() => setEditingActivity(activity)}
+            aria-label={`Editar rotina ${activity.title}`}
+          >
+            <div className="card-title-col">
+              <div className="card-title-row">
+                <h3 className="card-title">{activity.title}</h3>
+                <ChevronRight size={16} className="card-chevron" aria-hidden="true" />
+              </div>
+              <p className="card-sub">
+                {activity.notes ? `${activity.notes} · ` : ''}
+                {formatFrequency(activity.intervalMinutes, activity.timesPerDay)} · {modeLabel}
+              </p>
+              {memoryLine && (
+                <p className="card-memory">
+                  <Clock size={12} aria-hidden="true" />
+                  <span>{memoryLine}</span>
+                </p>
+              )}
             </div>
-          ) : (
-            <div style={{ display: 'flex', gap: 2 }}>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => handleTogglePause(activity)}
-                title="Retomar"
-                aria-label="Retomar"
-              >
-                <Play size={17} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => setEditingActivity(activity)}
-                title="Editar"
-                aria-label="Editar"
-              >
-                <Pencil size={17} />
-              </button>
-            </div>
+
+            {!activity.paused && (
+              <div className="card-time-col">
+                {dueState.dayLabel && (
+                  <div className={`due-day ${dueState.kind === 'overdue' ? 'overdue' : ''}`}>
+                    {dueState.dayLabel}
+                  </div>
+                )}
+                <div className="due-time">{dueState.clock}</div>
+                <div className={`due-relative ${dueState.kind}`}>{dueState.relativeText}</div>
+              </div>
+            )}
+          </button>
+
+          {activity.paused && (
+            <button
+              type="button"
+              className="btn-tonal-sm card-resume-btn"
+              onClick={() => void handleTogglePause(activity)}
+            >
+              <Play size={14} />
+              Retomar
+            </button>
           )}
         </div>
 
-        {!activity.paused &&
-          (skippedTimes.length > 0 ||
-            activity.snoozedUntil ||
-            (settings.quietWindow.enabled && activity.quietBehavior === 'ignore')) && (
-            <div className="card-timeline">
-              {activity.snoozedUntil && <span className="timeline-pill snoozed">Adiado</span>}
-              {settings.quietWindow.enabled && activity.quietBehavior === 'ignore' && (
-                <span className="timeline-pill active">Sempre avisar</span>
-              )}
-              {skippedTimes.map((t, idx) => (
-                <span key={`${t}-${idx}`} className="timeline-pill silenced">
-                  <Moon size={11} />
-                  {t}
+        {showTimeline && (
+          <div className="card-timeline">
+            {activity.snoozedUntil && <span className="timeline-pill snoozed">Adiado</span>}
+            {settings.quietWindow.enabled && activity.quietBehavior === 'ignore' && (
+              <span className="timeline-pill active">Sempre avisar</span>
+            )}
+            {skippedTimes.map((t, idx) => (
+              <span key={`${t}-${idx}`} className="timeline-pill silenced">
+                <Moon size={11} />
+                {t}
+              </span>
+            ))}
+            {skippedTimes.length > 0 && (
+              <>
+                <span className="timeline-arrow" aria-hidden="true">
+                  →
                 </span>
-              ))}
-              {skippedTimes.length > 0 && (
-                <>
-                  <span style={{ color: 'var(--text-muted)' }}>→</span>
-                  <span className="timeline-pill active">{formatClock(effectiveDue, tz)}</span>
-                </>
-              )}
-            </div>
-          )}
+                <span className="timeline-pill active">{formatClock(effectiveDue, tz)}</span>
+              </>
+            )}
+          </div>
+        )}
 
-        {!activity.paused && (
+        {!activity.paused && dueState.kind !== 'upcoming' && (
           <div className="card-actions">
             <button
               type="button"
               className="action-btn primary"
-              onClick={() => handleDone(activity)}
+              onClick={() => void handleDone(activity)}
             >
               <Check size={16} />
               Já fiz
@@ -413,7 +473,7 @@ export function App() {
             <button
               type="button"
               className="action-btn"
-              onClick={() => handleSnooze(activity, 15)}
+              onClick={() => void handleSnooze(activity, 15)}
               title="Adiar 15 minutos"
             >
               +15 min
@@ -421,31 +481,32 @@ export function App() {
             <button
               type="button"
               className="action-btn"
-              onClick={() => handleSkip(activity)}
+              onClick={() => void handleSkip(activity)}
               title="Pular esta vez"
             >
               Pular
             </button>
-            <div style={{ display: 'flex', alignItems: 'center' }}>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => handleTogglePause(activity)}
-                title="Pausar"
-                aria-label="Pausar"
-              >
-                <Pause size={16} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => setEditingActivity(activity)}
-                title="Editar"
-                aria-label="Editar"
-              >
-                <Pencil size={16} />
-              </button>
-            </div>
+          </div>
+        )}
+
+        {!activity.paused && dueState.kind === 'upcoming' && (
+          <div className="card-actions-upcoming">
+            <button
+              type="button"
+              className="action-btn subtle"
+              onClick={() => void handleDone(activity)}
+            >
+              <Check size={15} />
+              Fiz antes
+            </button>
+            <button
+              type="button"
+              className="action-btn ghost"
+              onClick={() => void handleSkip(activity)}
+              title="Pular próxima instância"
+            >
+              Pular
+            </button>
           </div>
         )}
       </article>
@@ -457,60 +518,68 @@ export function App() {
       <header className="top-header">
         <div className="brand">
           <img src="/icon.svg" alt="" className="brand-mark" />
-          <div>
+          <div className="brand-copy">
             <h1>Zelo</h1>
-            <p>
-              {activeCount === 0
-                ? '100% offline · No seu ritmo'
-                : `Hoje · ${activeCount} ${activeCount === 1 ? 'rotina ativa' : 'rotinas ativas'}`}
-            </p>
+            <p>{homeSummary}</p>
           </div>
         </div>
 
-        <button
-          type="button"
-          className="pill-btn"
-          onClick={() => setShowSettingsSheet(true)}
-        >
-          <SettingsIcon size={15} />
-          Ajustes
-        </button>
+        <div className="header-actions">
+          {settings.quietWindow.enabled && !quietNow && (
+            <button
+              type="button"
+              className="quiet-chip"
+              onClick={() => setShowSettingsSheet(true)}
+              aria-label={`Descanso configurado de ${formatMinutesOfDay(settings.quietWindow.startMinute)} até ${formatMinutesOfDay(settings.quietWindow.endMinute)}`}
+            >
+              <Moon size={13} />
+              <span>
+                {formatCompactQuietRange(
+                  settings.quietWindow.startMinute,
+                  settings.quietWindow.endMinute,
+                )}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="header-icon-btn"
+            onClick={() => setShowSettingsSheet(true)}
+            aria-label="Abrir ajustes"
+            title="Ajustes"
+          >
+            <SettingsIcon size={18} />
+          </button>
+        </div>
       </header>
 
-      <div className={`status-strip ${settings.quietWindow.enabled ? '' : 'off'}`}>
-        <div className="status-strip-left">
-          <Moon size={16} />
-          <div>
-            {settings.quietWindow.enabled ? (
-              <>
-                <strong>Descanso</strong>{' '}
-                {formatMinutesOfDay(settings.quietWindow.startMinute)} –{' '}
-                {formatMinutesOfDay(settings.quietWindow.endMinute)}
-                {quietNow && ' · Em silêncio agora'}
-              </>
-            ) : (
-              <span>Horário de descanso não configurado</span>
-            )}
+      {settings.quietWindow.enabled && quietNow && (
+        <div className="status-strip">
+          <div className="status-strip-left">
+            <Moon size={16} />
+            <div>
+              <strong>Em descanso agora</strong> · alertas retomam às{' '}
+              {formatMinutesOfDay(settings.quietWindow.endMinute)}
+            </div>
           </div>
+          <button type="button" className="link-btn" onClick={() => setShowSettingsSheet(true)}>
+            Editar
+          </button>
         </div>
-        <button type="button" className="link-btn" onClick={() => setShowSettingsSheet(true)}>
-          {settings.quietWindow.enabled ? 'Editar' : 'Configurar'}
-        </button>
-      </div>
+      )}
 
-      {otaUpdate && (
-        <div className="push-banner">
+      {activities.length > 0 && notifStatus === 'granted' && exactAlarmStatus === 'denied' && (
+        <div className="push-banner warn">
           <div>
-            <strong>Nova versão do Zelo (v{otaUpdate.version})</strong>
-            <span>Atualize com 1 toque, sem precisar baixar APK.</span>
+            <strong>Alarmes exatos desativados</strong>
+            <span>Sem esta permissão do Android, lembretes podem atrasar no modo economia.</span>
           </div>
           <button
             type="button"
-            className="btn-primary-sm"
-            disabled={otaBusy}
-            onClick={() => void handleApplyOta()}
+            className="btn-tonal-sm"
+            onClick={() => void handleOpenExactAlarmSettings()}
           >
-            {otaBusy ? 'Baixando...' : 'Atualizar'}
+            Ativar
           </button>
         </div>
       )}
@@ -521,14 +590,18 @@ export function App() {
             <strong>Ative os alertas locais</strong>
             <span>O Zelo funciona 100% offline com notificações nativas do Android.</span>
           </div>
-          <button type="button" className="btn-primary-sm" onClick={handleEnableNotifications}>
+          <button
+            type="button"
+            className="btn-tonal-sm"
+            onClick={() => void handleEnableNotifications()}
+          >
             Permitir
           </button>
         </div>
       )}
 
       {notifStatus === 'denied' && (
-        <div className="push-banner">
+        <div className="push-banner warn">
           <div>
             <strong>Notificações bloqueadas</strong>
             <span>Libere em Configurações do Android &gt; Apps &gt; Zelo &gt; Notificações.</span>
@@ -606,6 +679,7 @@ export function App() {
           onClose={() => setEditingActivity(undefined)}
           onSave={handleSaveActivity}
           onDelete={handleDeleteActivity}
+          onTogglePause={handleTogglePause}
         />
       )}
 
@@ -613,24 +687,17 @@ export function App() {
         <SettingsSheet
           settings={settings}
           notifStatus={notifStatus}
-          otaUpdate={otaUpdate}
-          otaBusy={otaBusy}
-          otaMessage={otaMessage}
-          onClose={() => {
-            // Re-sync live preview back to saved settings if user closed without saving
-            document.documentElement.dataset.font = settings.appearance?.font ?? 'serif';
-            document.documentElement.dataset.theme = settings.appearance?.theme ?? 'system';
-            setShowSettingsSheet(false);
-          }}
-          onSave={async (next) => {
+          exactAlarmStatus={exactAlarmStatus}
+          activityCount={activities.length}
+          onClose={() => setShowSettingsSheet(false)}
+          onUpdateSettings={async (next) => {
             store.updateSettings(next);
-            showToast('Ajustes salvos.');
             await refreshAndSync();
           }}
           onEnableNotifications={handleEnableNotifications}
+          onOpenExactAlarmSettings={handleOpenExactAlarmSettings}
           onTestNotification={handleTestNotification}
-          onCheckOta={handleCheckOta}
-          onApplyOta={handleApplyOta}
+          onClearAllData={handleClearAllData}
         />
       )}
 

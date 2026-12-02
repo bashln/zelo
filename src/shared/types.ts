@@ -9,10 +9,16 @@ export interface AppearanceSettings {
   theme: ThemePreference;
 }
 
+export interface PrivacySettings {
+  /** When true, notifications hide routine titles/notes and display generic text */
+  discreetNotifications: boolean;
+}
+
 export interface Settings {
   quietWindow: QuietWindow;
   timezone: string;
   appearance?: AppearanceSettings;
+  privacy?: PrivacySettings;
 }
 
 export interface Activity {

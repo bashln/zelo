@@ -5,6 +5,7 @@ import {
 } from './localStore.js';
 import {
   buildNotificationPlan,
+  cancelAllLocalNotifications,
   syncLocalNotifications,
   type NotificationDriver,
 } from './notifications.js';
@@ -21,6 +22,9 @@ function createMemoryStorage(): StorageAdapter {
     getItem: (key) => map.get(key) ?? null,
     setItem: (key, value) => {
       map.set(key, value);
+    },
+    removeItem: (key) => {
+      map.delete(key);
     },
   };
 }
@@ -84,9 +88,22 @@ describe('LocalZeloStore (100% offline)', () => {
       spDate('2026-12-01T08:00:00'),
     );
 
-    // Snooze 15 min
+    // Snooze 15 min when due -> now + 15 min
     const snoozed = store.snoozeActivity(fixed.id, 15, spDate('2026-12-01T12:00:00'));
     expect(snoozed?.snoozedUntil).toBe(spDate('2026-12-01T12:15:00').toISOString());
+
+    // Snooze 15 min when upcoming (before due time) -> pushes due time forward, never pulls backward
+    const future = store.createActivity(
+      {
+        title: 'Vitamina',
+        intervalMinutes: 240,
+        mode: 'fixed',
+        firstDueAt: spDate('2026-12-01T16:00:00').toISOString(),
+      },
+      spDate('2026-12-01T10:00:00'),
+    );
+    const snoozedFuture = store.snoozeActivity(future.id, 15, spDate('2026-12-01T11:00:00'));
+    expect(snoozedFuture?.snoozedUntil).toBe(spDate('2026-12-01T16:15:00').toISOString());
 
     // Done late at 13:00 -> fixed stays on 16:00
     const afterDone = store.completeOrSkipActivity(fixed.id, 'done', spDate('2026-12-01T13:00:00'));
@@ -184,6 +201,28 @@ describe('LocalZeloStore (100% offline)', () => {
     expect(restored?.nextDueAt).toBe(spDate('2026-12-01T20:00:00').toISOString());
     expect(restored?.skippedInQuiet).toEqual([]);
     expect(restored?.lastCompletedAt).toBeNull();
+  });
+
+  it('restores a deleted activity snapshot cleanly for Undo', () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    const created = store.createActivity(
+      {
+        title: 'Colírio',
+        intervalMinutes: 240,
+        mode: 'fixed',
+        firstDueAt: spDate('2026-12-01T14:00:00').toISOString(),
+      },
+      spDate('2026-12-01T10:00:00'),
+    );
+
+    expect(store.deleteActivity(created.id)).toBe(true);
+    expect(store.listActivities()).toHaveLength(0);
+
+    const restored = store.restoreActivity(created);
+    expect(restored).not.toBeNull();
+    expect(restored?.id).toBe(created.id);
+    expect(restored?.title).toBe('Colírio');
+    expect(store.listActivities().map((a) => a.id)).toEqual([created.id]);
   });
 
   it('persists timesPerDay, derives intervalMinutes, and clears timesPerDay when switching back to interval', () => {
@@ -314,5 +353,86 @@ describe('Android LocalNotifications planner', () => {
     expect(count).toBe(6);
     expect(driver.cancel).toHaveBeenCalledWith([999]);
     expect(driver.schedule).toHaveBeenCalledTimes(1);
+  });
+
+  it('prunes historical events when deleting an activity and wipes all local data on clearAllData', async () => {
+    const storage = createMemoryStorage();
+    const store = new LocalZeloStore(storage, TZ);
+    const now = spDate('2026-12-01T10:00:00');
+
+    const med = store.createActivity(
+      {
+        title: 'Antidepressivo 50mg',
+        notes: 'Tomar com água',
+        intervalMinutes: 480,
+        mode: 'fixed',
+        firstDueAt: spDate('2026-12-01T12:00:00').toISOString(),
+      },
+      now,
+    );
+    const water = store.createActivity(
+      {
+        title: 'Beber água',
+        intervalMinutes: 120,
+        mode: 'relative',
+        firstDueAt: spDate('2026-12-01T12:00:00').toISOString(),
+      },
+      now,
+    );
+
+    store.completeOrSkipActivity(med.id, 'done', now);
+    store.completeOrSkipActivity(water.id, 'done', now);
+    expect(store.listRecentEvents()).toHaveLength(2);
+
+    // Deleting med removes its historical events too
+    expect(store.deleteActivity(med.id)).toBe(true);
+    expect(store.listRecentEvents().map((e) => e.activityId)).toEqual([water.id]);
+
+    // Clearing all data removes everything from storage and resets defaults
+    store.updateSettings({
+      ...store.getSettings(),
+      privacy: { discreetNotifications: true },
+    });
+    store.clearAllData();
+    expect(store.listActivities()).toHaveLength(0);
+    expect(store.listRecentEvents()).toHaveLength(0);
+    expect(store.getSettings().privacy?.discreetNotifications).toBe(false);
+    expect(storage.getItem('zelo:state:v1')).toBeNull();
+
+    const driver: NotificationDriver = {
+      getPendingIds: vi.fn().mockResolvedValue([101, 102]),
+      cancel: vi.fn().mockResolvedValue(undefined),
+      schedule: vi.fn().mockResolvedValue(undefined),
+    };
+    await cancelAllLocalNotifications(driver);
+    expect(driver.cancel).toHaveBeenCalledWith([101, 102]);
+  });
+
+  it('hides routine title and notes in scheduled notifications when discreetNotifications is enabled', () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    const now = spDate('2026-12-01T10:00:00');
+    const med = store.createActivity(
+      {
+        title: 'Insulina NPH',
+        notes: '10 unidades antes do almoço',
+        intervalMinutes: 240,
+        mode: 'fixed',
+        firstDueAt: spDate('2026-12-01T12:00:00').toISOString(),
+      },
+      now,
+    );
+
+    store.updateSettings({
+      ...store.getSettings(),
+      privacy: { discreetNotifications: true },
+    });
+
+    const plan = buildNotificationPlan([med], store.getSettings(), now, 2);
+    expect(plan).toHaveLength(2);
+    for (const item of plan) {
+      expect(item.title).toBe('Lembrete do Zelo');
+      expect(item.body).not.toContain('Insulina');
+      expect(item.body).not.toContain('10 unidades');
+    }
   });
 });

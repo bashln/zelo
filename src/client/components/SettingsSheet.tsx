@@ -1,22 +1,22 @@
 import { useState } from 'react';
-import { BellRing, Download, Moon, X } from 'lucide-react';
+import { BellRing, Moon, Shield, Trash2, X } from 'lucide-react';
 import { formatMinutesOfDay, parseTimeToMinutes } from '../../shared/scheduler.js';
 import type { FontPreference, Settings, ThemePreference } from '../../shared/types.js';
-import type { NativeNotificationStatus } from '../notifications.js';
-import { APP_VERSION, type OtaUpdateInfo } from '../ota.js';
+import type { ExactAlarmStatus, NativeNotificationStatus } from '../notifications.js';
+import { APP_VERSION } from '../version.js';
+import { Switch } from './Switch.js';
 
 interface SettingsSheetProps {
   settings: Settings;
   notifStatus: NativeNotificationStatus;
-  otaUpdate: OtaUpdateInfo | null;
-  otaBusy: boolean;
-  otaMessage: string | null;
+  exactAlarmStatus: ExactAlarmStatus;
+  activityCount: number;
   onClose: () => void;
-  onSave: (settings: Settings) => Promise<void>;
+  onUpdateSettings: (settings: Settings) => Promise<void>;
   onEnableNotifications: () => Promise<void>;
+  onOpenExactAlarmSettings: () => Promise<void>;
   onTestNotification: () => Promise<void>;
-  onCheckOta: () => Promise<void>;
-  onApplyOta: () => Promise<void>;
+  onClearAllData: () => Promise<void>;
 }
 
 const QUIET_PRESETS = [
@@ -28,78 +28,100 @@ const QUIET_PRESETS = [
 export function SettingsSheet({
   settings,
   notifStatus,
-  otaUpdate,
-  otaBusy,
-  otaMessage,
+  exactAlarmStatus,
+  activityCount,
   onClose,
-  onSave,
+  onUpdateSettings,
   onEnableNotifications,
+  onOpenExactAlarmSettings,
   onTestNotification,
-  onCheckOta,
-  onApplyOta,
+  onClearAllData,
 }: SettingsSheetProps) {
-  const [enabled, setEnabled] = useState(settings.quietWindow.enabled);
   const [startTime, setStartTime] = useState(formatMinutesOfDay(settings.quietWindow.startMinute));
   const [endTime, setEndTime] = useState(formatMinutesOfDay(settings.quietWindow.endMinute));
-  const [font, setFont] = useState<FontPreference>(settings.appearance?.font ?? 'serif');
-  const [theme, setTheme] = useState<ThemePreference>(settings.appearance?.theme ?? 'system');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
 
-  function applyLivePreview(nextFont: FontPreference, nextTheme: ThemePreference) {
-    document.documentElement.dataset.font = nextFont;
-    document.documentElement.dataset.theme = nextTheme;
+  const enabled = settings.quietWindow.enabled;
+  const font: FontPreference = settings.appearance?.font ?? 'serif';
+  const theme: ThemePreference = settings.appearance?.theme ?? 'system';
+  const discreetNotifications = Boolean(settings.privacy?.discreetNotifications);
+
+  function commitSettings(overrides: {
+    enabled?: boolean;
+    startMinute?: number;
+    endMinute?: number;
+    font?: FontPreference;
+    theme?: ThemePreference;
+    discreetNotifications?: boolean;
+  }) {
+    const next: Settings = {
+      quietWindow: {
+        enabled: overrides.enabled ?? enabled,
+        startMinute: overrides.startMinute ?? settings.quietWindow.startMinute,
+        endMinute: overrides.endMinute ?? settings.quietWindow.endMinute,
+      },
+      timezone:
+        settings.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo',
+      appearance: {
+        font: overrides.font ?? font,
+        theme: overrides.theme ?? theme,
+      },
+      privacy: {
+        discreetNotifications: overrides.discreetNotifications ?? discreetNotifications,
+      },
+    };
+    void onUpdateSettings(next);
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
+  function handleTimeChange(kind: 'start' | 'end', value: string) {
+    if (kind === 'start') setStartTime(value);
+    else setEndTime(value);
+
     try {
-      await onSave({
-        quietWindow: {
-          enabled,
-          startMinute: parseTimeToMinutes(startTime),
-          endMinute: parseTimeToMinutes(endTime),
-        },
-        timezone:
-          settings.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo',
-        appearance: { font, theme },
-      });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não foi possível salvar.');
-    } finally {
-      setSaving(false);
+      const minutes = parseTimeToMinutes(value);
+      commitSettings(kind === 'start' ? { startMinute: minutes } : { endMinute: minutes });
+    } catch {
+      // Wait for complete HH:MM value before persisting
     }
   }
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+      <div
+        className="sheet"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-sheet-title"
+      >
+        <div className="sheet-handle-wrap" aria-hidden="true">
+          <span className="sheet-handle" />
+        </div>
+
         <div className="sheet-header">
-          <h2>Ajustes</h2>
+          <h2 id="settings-sheet-title">Ajustes</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar">
             <X size={20} />
           </button>
         </div>
 
-        {error && <div className="error-msg">{error}</div>}
-
-        <form onSubmit={handleSubmit}>
+        <div className="sheet-body">
           <div className="field">
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <label className="field-label-icon">
               <Moon size={14} />
               Horário de descanso (silêncio)
             </label>
-            <label className="toggle-row">
-              <span>Não me incomodar enquanto descanso</span>
-              <input
-                type="checkbox"
-                checked={enabled}
-                onChange={(e) => setEnabled(e.target.checked)}
-              />
-            </label>
+            <Switch
+              id="quiet-enabled"
+              checked={enabled}
+              onChange={(nextEnabled) => commitSettings({ enabled: nextEnabled })}
+              label="Não me incomodar enquanto descanso"
+              description={
+                enabled
+                  ? `Silêncio entre ${startTime} e ${endTime}`
+                  : 'Desativado · alertas tocam 24h'
+              }
+            />
 
             {enabled && (
               <>
@@ -109,9 +131,9 @@ export function SettingsSheet({
                     <input
                       id="quiet-start"
                       type="time"
-                      className="input"
+                      className="input ui-font"
                       value={startTime}
-                      onChange={(e) => setStartTime(e.target.value)}
+                      onChange={(e) => handleTimeChange('start', e.target.value)}
                     />
                   </div>
                   <div>
@@ -119,9 +141,9 @@ export function SettingsSheet({
                     <input
                       id="quiet-end"
                       type="time"
-                      className="input"
+                      className="input ui-font"
                       value={endTime}
-                      onChange={(e) => setEndTime(e.target.value)}
+                      onChange={(e) => handleTimeChange('end', e.target.value)}
                     />
                   </div>
                 </div>
@@ -138,6 +160,7 @@ export function SettingsSheet({
                         onClick={() => {
                           setStartTime(s);
                           setEndTime(e);
+                          commitSettings({ startMinute: p.start, endMinute: p.end });
                         }}
                       >
                         {p.label}
@@ -156,10 +179,7 @@ export function SettingsSheet({
                 type="button"
                 className={`seg-btn ${font === 'serif' ? 'selected' : ''}`}
                 style={{ fontFamily: 'var(--font-serif)' }}
-                onClick={() => {
-                  setFont('serif');
-                  applyLivePreview('serif', theme);
-                }}
+                onClick={() => commitSettings({ font: 'serif' })}
               >
                 Aa · Serif (Lora)
               </button>
@@ -167,10 +187,7 @@ export function SettingsSheet({
                 type="button"
                 className={`seg-btn ${font === 'sans' ? 'selected' : ''}`}
                 style={{ fontFamily: 'var(--font-sans)' }}
-                onClick={() => {
-                  setFont('sans');
-                  applyLivePreview('sans', theme);
-                }}
+                onClick={() => commitSettings({ font: 'sans' })}
               >
                 Aa · Sans (Inter)
               </button>
@@ -191,10 +208,7 @@ export function SettingsSheet({
                   key={item.id}
                   type="button"
                   className={`seg-btn ${theme === item.id ? 'selected' : ''}`}
-                  onClick={() => {
-                    setTheme(item.id);
-                    applyLivePreview(font, item.id);
-                  }}
+                  onClick={() => commitSettings({ theme: item.id })}
                 >
                   {item.label}
                 </button>
@@ -208,84 +222,97 @@ export function SettingsSheet({
               <span>Alertas no Android (100% offline)</span>
             </div>
             {notifStatus === 'granted' ? (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: '0.82rem', color: 'var(--primary)', fontWeight: 600 }}>
-                  ● Notificações locais ativas
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="settings-inline-row">
+                  <span className="status-ok">● Notificações locais ativas</span>
+                  <button
+                    type="button"
+                    className="preset-btn"
+                    onClick={() => void onTestNotification()}
+                  >
+                    Testar em 5s
+                  </button>
+                </div>
+                {exactAlarmStatus === 'denied' && (
+                  <div className="settings-inline-row">
+                    <span className="settings-muted-copy">
+                      Alarmes exatos desativados — alertas podem atrasar.
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-tonal-sm"
+                      onClick={() => void onOpenExactAlarmSettings()}
+                    >
+                      Ativar
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : notifStatus === 'prompt' ? (
+              <div className="settings-inline-row">
+                <span className="settings-muted-copy">
+                  Permita para receber alertas mesmo offline.
                 </span>
                 <button
                   type="button"
-                  className="preset-btn"
-                  onClick={() => void onTestNotification()}
+                  className="btn-tonal-sm"
+                  onClick={() => void onEnableNotifications()}
                 >
-                  Testar em 5s
+                  Permitir
                 </button>
               </div>
-            ) : notifStatus === 'prompt' ? (
-              <button
-                type="button"
-                className="btn-primary-sm"
-                onClick={() => void onEnableNotifications()}
-              >
-                Permitir notificações locais
-              </button>
             ) : notifStatus === 'denied' ? (
-              <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              <span className="settings-muted-copy">
                 Bloqueado no sistema. Libere em Configurações &gt; Apps &gt; Zelo.
               </span>
             ) : (
-              <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+              <span className="settings-muted-copy">
                 Prévia no navegador. Os alertas nativos ativam automaticamente no Android.
               </span>
             )}
           </div>
 
-          <div className="preview-box">
-            <div className="preview-title">
-              <Download size={14} />
-              <span>Atualizações do Zelo (v{APP_VERSION})</span>
-            </div>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 10,
+          <div className="field">
+            <label className="field-label-icon">
+              <Shield size={14} />
+              Privacidade e dados locais
+            </label>
+            <Switch
+              id="discreet-notifications"
+              checked={discreetNotifications}
+              onChange={(nextDiscreet) =>
+                commitSettings({ discreetNotifications: nextDiscreet })
+              }
+              label="Notificações discretas"
+              description="Oculta nome e detalhes da rotina nos alertas"
+            />
+
+            <button
+              type="button"
+              className={`btn-danger btn-danger-wide ${confirmClear ? 'is-confirming' : ''}`}
+              onClick={() => {
+                if (!confirmClear) {
+                  setConfirmClear(true);
+                  return;
+                }
+                void onClearAllData();
               }}
             >
-              <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                {otaMessage ??
-                  (otaUpdate
-                    ? `Nova versão v${otaUpdate.version} disponível.`
-                    : 'Atualize direto pelo app, sem reinstalar.')}
+              <Trash2 size={16} />
+              <span>
+                {confirmClear
+                  ? 'Toque novamente para apagar tudo'
+                  : activityCount > 0
+                    ? `Apagar dados locais (${activityCount} ${activityCount === 1 ? 'rotina' : 'rotinas'})`
+                    : 'Apagar dados e ajustes locais'}
               </span>
-              {otaUpdate ? (
-                <button
-                  type="button"
-                  className="btn-primary-sm"
-                  disabled={otaBusy}
-                  onClick={() => void onApplyOta()}
-                >
-                  {otaBusy ? 'Baixando...' : 'Atualizar'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="preset-btn"
-                  disabled={otaBusy}
-                  onClick={() => void onCheckOta()}
-                >
-                  {otaBusy ? 'Verificando...' : 'Verificar'}
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="sheet-footer">
-            <button type="submit" className="btn-full" disabled={saving}>
-              {saving ? 'Salvando...' : 'Salvar ajustes'}
             </button>
           </div>
-        </form>
+
+          <p className="settings-autosave-note">
+            100% offline · salvo automaticamente no dispositivo · v{APP_VERSION}
+          </p>
+        </div>
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import type {
   ActivityEvent,
   AppearanceSettings,
   CreateActivityInput,
+  PrivacySettings,
   Settings,
   UpdateActivityInput,
 } from '../shared/types.js';
@@ -18,9 +19,14 @@ const DEFAULT_APPEARANCE: AppearanceSettings = {
   theme: 'system',
 };
 
+const DEFAULT_PRIVACY: PrivacySettings = {
+  discreetNotifications: false,
+};
+
 export interface StorageAdapter {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 interface PersistedState {
@@ -74,6 +80,10 @@ export class LocalZeloStore {
                 ...DEFAULT_APPEARANCE,
                 ...(parsed.settings.appearance ?? {}),
               },
+              privacy: {
+                ...DEFAULT_PRIVACY,
+                ...(parsed.settings.privacy ?? {}),
+              },
             },
             activities: parsed.activities,
             events: Array.isArray(parsed.events) ? parsed.events : [],
@@ -94,6 +104,7 @@ export class LocalZeloStore {
         },
         timezone,
         appearance: { ...DEFAULT_APPEARANCE },
+        privacy: { ...DEFAULT_PRIVACY },
       },
       activities: [],
       events: [],
@@ -149,6 +160,11 @@ export class LocalZeloStore {
           ...DEFAULT_APPEARANCE,
           ...(this.state.settings.appearance ?? {}),
           ...(next.appearance ?? {}),
+        },
+        privacy: {
+          ...DEFAULT_PRIVACY,
+          ...(this.state.settings.privacy ?? {}),
+          ...(next.privacy ?? {}),
         },
       }),
       activities: updatedActivities,
@@ -384,8 +400,33 @@ export class LocalZeloStore {
     this.save({
       ...this.state,
       activities: nextList,
+      events: this.state.events.filter((e) => e.activityId !== id),
     });
     return true;
+  }
+
+  clearAllData(): void {
+    const timezone = this.state.settings.timezone || defaultTimezone();
+    this.state = {
+      version: 1,
+      settings: {
+        quietWindow: {
+          enabled: false,
+          startMinute: DEFAULT_DND_START,
+          endMinute: DEFAULT_DND_END,
+        },
+        timezone,
+        appearance: { ...DEFAULT_APPEARANCE },
+        privacy: { ...DEFAULT_PRIVACY },
+      },
+      activities: [],
+      events: [],
+    };
+    if (typeof this.storage.removeItem === 'function') {
+      this.storage.removeItem(STORAGE_KEY);
+    } else {
+      this.storage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+    }
   }
 
   completeOrSkipActivity(id: string, action: 'done' | 'skipped', now = new Date()): Activity | null {
@@ -444,7 +485,9 @@ export class LocalZeloStore {
     if (!existing) return null;
 
     const scheduledFor = existing.snoozedUntil ?? existing.nextDueAt;
-    const snoozedUntil = new Date(now.getTime() + minutes * 60_000).toISOString();
+    const scheduledMs = new Date(scheduledFor).getTime();
+    const baseMs = Number.isFinite(scheduledMs) ? Math.max(now.getTime(), scheduledMs) : now.getTime();
+    const snoozedUntil = new Date(baseMs + minutes * 60_000).toISOString();
     const nowIso = now.toISOString();
 
     const updated: Activity = {
@@ -470,13 +513,14 @@ export class LocalZeloStore {
     return updated;
   }
 
-  restoreActivity(snapshot: Activity): Activity | null {
+  restoreActivity(snapshot: Activity): Activity {
     const exists = this.state.activities.some((a) => a.id === snapshot.id);
-    if (!exists) return null;
     const restored = structuredClone(snapshot);
     this.save({
       ...this.state,
-      activities: this.state.activities.map((a) => (a.id === snapshot.id ? restored : a)),
+      activities: exists
+        ? this.state.activities.map((a) => (a.id === snapshot.id ? restored : a))
+        : [...this.state.activities, restored],
     });
     return restored;
   }

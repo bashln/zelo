@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Clock, Moon, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Clock, Moon, Pause, Play, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import {
   DAILY_FREQUENCY_PRESETS,
   formatInterval,
@@ -18,6 +18,12 @@ import type {
   Settings,
   UpdateActivityInput,
 } from '../../shared/types.js';
+import {
+  formatAdvancedOptionsSummary,
+  formatClock,
+  formatFixedModeExample,
+  groupPreviewSlotsByDay,
+} from '../activityDisplay.js';
 
 interface ActivitySheetProps {
   settings: Settings;
@@ -25,6 +31,7 @@ interface ActivitySheetProps {
   onClose: () => void;
   onSave: (payload: CreateActivityInput | UpdateActivityInput, id?: string) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
+  onTogglePause?: (activity: Activity) => Promise<void>;
 }
 
 type FrequencyInputMode = 'daily' | 'interval';
@@ -37,14 +44,6 @@ const PRESETS = [
   { label: '8h', minutes: 480 },
   { label: '12h', minutes: 720 },
 ];
-
-function formatHourMinute(date: Date, timezone: string): string {
-  return new Intl.DateTimeFormat('pt-BR', {
-    timeZone: timezone,
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
-}
 
 function toLocalTimeInput(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -65,6 +64,7 @@ export function ActivitySheet({
   onClose,
   onSave,
   onDelete,
+  onTogglePause,
 }: ActivitySheetProps) {
   const [title, setTitle] = useState(initial?.title ?? '');
   const [notes, setNotes] = useState(initial?.notes ?? '');
@@ -90,7 +90,16 @@ export function ActivitySheet({
   const [startMode, setStartMode] = useState<StartPointMode>('default');
   const [startTimeLocal, setStartTimeLocal] = useState('08:00');
   const [lastDoneTimeLocal, setLastDoneTimeLocal] = useState(() => toLocalTimeInput(new Date()));
+  const [showAdvanced, setShowAdvanced] = useState(Boolean(initial?.notes));
+  const disclosureRef = useRef<HTMLDivElement | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (showAdvanced) {
+      disclosureRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [showAdvanced]);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const effectiveIntervalMinutes =
@@ -195,7 +204,41 @@ export function ActivitySheet({
     });
   }, [effectiveIntervalMinutes, mode, quietBehavior, settings, resolvedStart, initial]);
 
+  const previewGroups = useMemo(
+    () => groupPreviewSlotsByDay(previewSlots, resolvedStart.now, settings.timezone),
+    [previewSlots, resolvedStart.now, settings.timezone],
+  );
+
   const hasSilencedPreview = previewSlots.some((slot) => slot.silenced);
+  const fixedExample = useMemo(
+    () => formatFixedModeExample(effectiveIntervalMinutes),
+    [effectiveIntervalMinutes],
+  );
+  const advancedSummary = useMemo(
+    () =>
+      formatAdvancedOptionsSummary({
+        mode,
+        quietEnabled: settings.quietWindow.enabled,
+        quietBehavior,
+        wakeTimeLabel,
+        startMode,
+        startTimeLocal,
+        lastDoneTimeLocal,
+        isEditing: Boolean(initial),
+        hasNotes: notes.trim().length > 0,
+      }),
+    [
+      mode,
+      settings.quietWindow.enabled,
+      quietBehavior,
+      wakeTimeLabel,
+      startMode,
+      startTimeLocal,
+      lastDoneTimeLocal,
+      initial,
+      notes,
+    ],
+  );
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -261,312 +304,388 @@ export function ActivitySheet({
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+      <div
+        className="sheet"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="activity-sheet-title"
+      >
+        <div className="sheet-handle-wrap" aria-hidden="true">
+          <span className="sheet-handle" />
+        </div>
+
         <div className="sheet-header">
-          <h2>{initial ? 'Editar rotina' : 'Nova rotina'}</h2>
+          <h2 id="activity-sheet-title">{initial ? 'Editar rotina' : 'Nova rotina'}</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar">
             <X size={20} />
           </button>
         </div>
 
-        {error && <div className="error-msg">{error}</div>}
+        <form className="sheet-form" onSubmit={handleSubmit}>
+          <div className="sheet-body">
+            {error && <div className="error-msg">{error}</div>}
 
-        <form onSubmit={handleSubmit}>
-          <div className="field">
-            <label htmlFor="activity-title">O que você quer lembrar?</label>
-            <input
-              id="activity-title"
-              className="input"
-              placeholder="Ex: Tomar remédio, Beber água, Colírio..."
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              autoFocus
-            />
-          </div>
-
-          <div className="field">
-            <label htmlFor="activity-notes">Detalhe opcional</label>
-            <input
-              id="activity-notes"
-              className="input ui-font"
-              placeholder="Ex: 1 comprimido após comer"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-          </div>
-
-          <div className="field">
-            <label>Frequência</label>
-            <div className="segmented" style={{ marginBottom: 10 }}>
-              <button
-                type="button"
-                className={`seg-btn ${frequencyMode === 'daily' ? 'selected' : ''}`}
-                onClick={() => switchFrequencyMode('daily')}
-              >
-                Vezes ao dia
-              </button>
-              <button
-                type="button"
-                className={`seg-btn ${frequencyMode === 'interval' ? 'selected' : ''}`}
-                onClick={() => switchFrequencyMode('interval')}
-              >
-                A cada X horas
-              </button>
-            </div>
-
-            {frequencyMode === 'daily' ? (
-              <>
-                <div className="preset-grid cols-4">
-                  {DAILY_FREQUENCY_PRESETS.map((count) => (
-                    <button
-                      key={count}
-                      type="button"
-                      className={`preset-btn ${timesPerDay === count ? 'selected' : ''}`}
-                      onClick={() => selectTimesPerDay(count)}
-                    >
-                      {count}x
-                    </button>
-                  ))}
-                </div>
-                <p style={{ margin: '2px 2px 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                  {timesPerDay}x ao dia · equivale a repetir a cada {formatInterval(effectiveIntervalMinutes)}.
-                </p>
-              </>
-            ) : (
-              <>
-                <div className="preset-grid">
-                  {PRESETS.map((p) => (
-                    <button
-                      key={p.minutes}
-                      type="button"
-                      className={`preset-btn ${
-                        !showCustomInterval && intervalMinutes === p.minutes ? 'selected' : ''
-                      }`}
-                      onClick={() => {
-                        selectInterval(p.minutes);
-                        setShowCustomInterval(false);
-                      }}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    className={`preset-btn ${showCustomInterval ? 'selected' : ''}`}
-                    onClick={() => setShowCustomInterval((prev) => !prev)}
-                  >
-                    Outro
-                  </button>
-                </div>
-                {showCustomInterval && (
-                  <div className="custom-interval">
-                    <div>
-                      <label htmlFor="interval-hours">Horas</label>
-                      <input
-                        id="interval-hours"
-                        type="number"
-                        min={0}
-                        max={168}
-                        className="input ui-font"
-                        value={hours}
-                        onChange={(e) => {
-                          const h = Math.max(0, Number(e.target.value) || 0);
-                          selectInterval(Math.max(5, h * 60 + mins));
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="interval-mins">Minutos</label>
-                      <input
-                        id="interval-mins"
-                        type="number"
-                        min={0}
-                        max={59}
-                        step={5}
-                        className="input ui-font"
-                        value={mins}
-                        onChange={(e) => {
-                          const m = Math.max(0, Math.min(59, Number(e.target.value) || 0));
-                          selectInterval(Math.max(5, hours * 60 + m));
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-
-          <div className="field">
-            <label>Se você atrasar um pouco</label>
-            <div className="mode-grid">
-              <button
-                type="button"
-                className={`mode-card ${mode === 'fixed' ? 'selected' : ''}`}
-                onClick={() => setMode('fixed')}
-              >
-                <strong>Mesmos horários</strong>
-                <span>Mantém a grade fixa (ex: 08h, 12h, 16h, 20h)</span>
-              </button>
-              <button
-                type="button"
-                className={`mode-card ${mode === 'relative' ? 'selected' : ''}`}
-                onClick={() => setMode('relative')}
-              >
-                <strong>Contar após fazer</strong>
-                <span>Conta {formatInterval(effectiveIntervalMinutes)} depois de marcar Já fiz</span>
-              </button>
-            </div>
-          </div>
-
-          {settings.quietWindow.enabled && (
             <div className="field">
-              <label>Se algum alerta cair no descanso</label>
-              <div className="segmented cols-3">
+              <label htmlFor="activity-title">O que você quer lembrar?</label>
+              <input
+                id="activity-title"
+                className="input"
+                placeholder="Ex: Tomar remédio, Beber água, Colírio..."
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  if (error) setError(null);
+                }}
+              />
+            </div>
+
+            <div className="field">
+              <label>Frequência</label>
+              <div className="segmented" style={{ marginBottom: 10 }}>
                 <button
                   type="button"
-                  className={`seg-btn ${quietBehavior === 'skip' ? 'selected' : ''}`}
-                  onClick={() => {
-                    setQuietBehavior('skip');
-                    setQuietBehaviorTouched(true);
-                  }}
+                  className={`seg-btn ${frequencyMode === 'daily' ? 'selected' : ''}`}
+                  onClick={() => switchFrequencyMode('daily')}
                 >
-                  Pular
+                  Vezes ao dia
                 </button>
                 <button
                   type="button"
-                  className={`seg-btn ${quietBehavior === 'wake' ? 'selected' : ''}`}
-                  onClick={() => {
-                    setQuietBehavior('wake');
-                    setQuietBehaviorTouched(true);
-                  }}
+                  className={`seg-btn ${frequencyMode === 'interval' ? 'selected' : ''}`}
+                  onClick={() => switchFrequencyMode('interval')}
                 >
-                  Às {wakeTimeLabel}
-                </button>
-                <button
-                  type="button"
-                  className={`seg-btn ${quietBehavior === 'ignore' ? 'selected' : ''}`}
-                  onClick={() => {
-                    setQuietBehavior('ignore');
-                    setQuietBehaviorTouched(true);
-                  }}
-                >
-                  Sempre avisar
+                  A cada X horas
                 </button>
               </div>
-              <p style={{ margin: '6px 2px 0', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                {quietBehavior === 'skip'
-                  ? 'Segue contando em silêncio e lembra só na próxima instância acordado.'
-                  : quietBehavior === 'wake'
-                    ? `Avisa assim que o descanso termina (${wakeTimeLabel}) e segue o ciclo.`
-                    : 'Ignora o descanso e toca mesmo de madrugada (ex: antibiótico rígido).'}
-              </p>
-            </div>
-          )}
 
-          <div className="field">
-            <label>Quando começar</label>
-            <div className="segmented cols-3" style={{ marginBottom: startMode === 'default' ? 0 : 10 }}>
-              <button
-                type="button"
-                className={`seg-btn ${startMode === 'default' ? 'selected' : ''}`}
-                onClick={() => setStartMode('default')}
-              >
-                {initial ? 'Manter atual' : 'Agora'}
-              </button>
-              <button
-                type="button"
-                className={`seg-btn ${startMode === 'start_time' ? 'selected' : ''}`}
-                onClick={() => setStartMode('start_time')}
-              >
-                A partir das
-              </button>
-              <button
-                type="button"
-                className={`seg-btn ${startMode === 'last_done' ? 'selected' : ''}`}
-                onClick={() => setStartMode('last_done')}
-              >
-                Já fiz às
-              </button>
+              {frequencyMode === 'daily' ? (
+                <>
+                  <div className="preset-grid cols-4">
+                    {DAILY_FREQUENCY_PRESETS.map((count) => (
+                      <button
+                        key={count}
+                        type="button"
+                        className={`preset-btn ${timesPerDay === count ? 'selected' : ''}`}
+                        onClick={() => selectTimesPerDay(count)}
+                      >
+                        {count}x
+                      </button>
+                    ))}
+                  </div>
+                  <p className="field-hint">
+                    {timesPerDay}x ao dia · equivale a repetir a cada{' '}
+                    {formatInterval(effectiveIntervalMinutes)}.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="preset-grid">
+                    {PRESETS.map((p) => (
+                      <button
+                        key={p.minutes}
+                        type="button"
+                        className={`preset-btn ${
+                          !showCustomInterval && intervalMinutes === p.minutes ? 'selected' : ''
+                        }`}
+                        onClick={() => {
+                          selectInterval(p.minutes);
+                          setShowCustomInterval(false);
+                        }}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className={`preset-btn ${showCustomInterval ? 'selected' : ''}`}
+                      onClick={() => setShowCustomInterval((prev) => !prev)}
+                    >
+                      Outro
+                    </button>
+                  </div>
+                  {showCustomInterval && (
+                    <div className="custom-interval">
+                      <div>
+                        <label htmlFor="interval-hours">Horas</label>
+                        <input
+                          id="interval-hours"
+                          type="number"
+                          min={0}
+                          max={168}
+                          className="input ui-font"
+                          value={hours}
+                          onChange={(e) => {
+                            const h = Math.max(0, Number(e.target.value) || 0);
+                            selectInterval(Math.max(5, h * 60 + mins));
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="interval-mins">Minutos</label>
+                        <input
+                          id="interval-mins"
+                          type="number"
+                          min={0}
+                          max={59}
+                          step={5}
+                          className="input ui-font"
+                          value={mins}
+                          onChange={(e) => {
+                            const m = Math.max(0, Math.min(59, Number(e.target.value) || 0));
+                            selectInterval(Math.max(5, hours * 60 + m));
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
-            {startMode === 'start_time' && (
-              <>
-                <input
-                  id="activity-start-time"
-                  type="time"
-                  className="input ui-font"
-                  value={startTimeLocal}
-                  onChange={(e) => setStartTimeLocal(e.target.value)}
-                />
-                {resolvedStart.kind === 'start_time' && (
-                  <p style={{ margin: '6px 2px 0', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                    Primeiro alerta {isSameLocalDay(resolvedStart.date, resolvedStart.now) ? 'hoje' : 'amanhã'} às{' '}
-                    {formatHourMinute(resolvedStart.date, settings.timezone)}.
-                  </p>
-                )}
-              </>
-            )}
-            {startMode === 'last_done' && (
-              <>
-                <input
-                  id="activity-last-done-time"
-                  type="time"
-                  className="input ui-font"
-                  value={lastDoneTimeLocal}
-                  onChange={(e) => setLastDoneTimeLocal(e.target.value)}
-                />
-                {resolvedStart.kind === 'last_done' && (
-                  <p style={{ margin: '6px 2px 0', fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                    Última vez {isSameLocalDay(resolvedStart.date, resolvedStart.now) ? 'hoje' : 'ontem'} às{' '}
-                    {formatHourMinute(resolvedStart.date, settings.timezone)}.
-                  </p>
-                )}
-              </>
-            )}
-          </div>
 
-          <div className="preview-box">
-            <div className="preview-title">
-              <Clock size={14} />
-              <span>Próximos alertas</span>
+            <div className="preview-box">
+              <div className="preview-title">
+                <Clock size={14} />
+                <span>Próximos alertas</span>
+              </div>
+              <div className="preview-days">
+                {previewGroups.map((group) => (
+                  <div key={group.dayLabel} className="preview-day-row">
+                    <span className="preview-day-label">{group.dayLabel}</span>
+                    <div className="preview-slots">
+                      {group.slots.map((slot, idx) => (
+                        <span
+                          key={`${slot.iso}-${idx}`}
+                          className={`preview-slot ${slot.silenced ? 'silenced' : ''}`}
+                          title={
+                            slot.silenced
+                              ? 'Cai no horário de descanso (silenciado)'
+                              : 'Alerta ativo'
+                          }
+                        >
+                          {slot.silenced && <Moon size={12} />}
+                          {slot.clock}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {hasSilencedPreview && (
+                <p className="field-hint" style={{ marginTop: 9 }}>
+                  Horários riscados caem no seu descanso.
+                </p>
+              )}
             </div>
-            <div className="preview-slots">
-              {previewSlots.map((slot, idx) => (
-                <span
-                  key={`${slot.at.toISOString()}-${idx}`}
-                  className={`preview-slot ${slot.silenced ? 'silenced' : ''}`}
-                  title={
-                    slot.silenced
-                      ? 'Cai no horário de descanso (silenciado)'
-                      : 'Alerta ativo'
-                  }
-                >
-                  {slot.silenced && <Moon size={12} />}
-                  {formatHourMinute(slot.at, settings.timezone)}
-                </span>
-              ))}
+
+            <div ref={disclosureRef} className={`disclosure ${showAdvanced ? 'is-open' : ''}`}>
+              <button
+                type="button"
+                className="disclosure-trigger"
+                aria-expanded={showAdvanced}
+                onClick={() => setShowAdvanced((prev) => !prev)}
+              >
+                <div className="disclosure-copy">
+                  <span className="disclosure-title">
+                    <SlidersHorizontal size={14} />
+                    Personalizar horários e detalhe
+                  </span>
+                  <span className="disclosure-summary">{advancedSummary}</span>
+                </div>
+                <ChevronDown size={18} className="disclosure-chevron" aria-hidden="true" />
+              </button>
+
+              {showAdvanced && (
+                <div className="disclosure-body">
+                  <div className="field">
+                    <label htmlFor="activity-notes">Detalhe opcional</label>
+                    <input
+                      id="activity-notes"
+                      className="input ui-font"
+                      placeholder="Ex: 1 comprimido após comer"
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label>Se você atrasar um pouco</label>
+                    <div className="mode-grid">
+                      <button
+                        type="button"
+                        className={`mode-card ${mode === 'fixed' ? 'selected' : ''}`}
+                        onClick={() => setMode('fixed')}
+                      >
+                        <strong>Mesmos horários</strong>
+                        <span>Mantém a grade fixa ({fixedExample})</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`mode-card ${mode === 'relative' ? 'selected' : ''}`}
+                        onClick={() => setMode('relative')}
+                      >
+                        <strong>Contar após fazer</strong>
+                        <span>
+                          Conta {formatInterval(effectiveIntervalMinutes)} depois de marcar Já fiz
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {settings.quietWindow.enabled && (
+                    <div className="field">
+                      <label>Se algum alerta cair no descanso</label>
+                      <div className="segmented cols-3">
+                        <button
+                          type="button"
+                          className={`seg-btn ${quietBehavior === 'skip' ? 'selected' : ''}`}
+                          onClick={() => {
+                            setQuietBehavior('skip');
+                            setQuietBehaviorTouched(true);
+                          }}
+                        >
+                          Pular
+                        </button>
+                        <button
+                          type="button"
+                          className={`seg-btn ${quietBehavior === 'wake' ? 'selected' : ''}`}
+                          onClick={() => {
+                            setQuietBehavior('wake');
+                            setQuietBehaviorTouched(true);
+                          }}
+                        >
+                          Às {wakeTimeLabel}
+                        </button>
+                        <button
+                          type="button"
+                          className={`seg-btn ${quietBehavior === 'ignore' ? 'selected' : ''}`}
+                          onClick={() => {
+                            setQuietBehavior('ignore');
+                            setQuietBehaviorTouched(true);
+                          }}
+                        >
+                          Sempre
+                        </button>
+                      </div>
+                      <p className="field-hint">
+                        {quietBehavior === 'skip'
+                          ? 'Segue contando em silêncio e lembra só na próxima instância acordado.'
+                          : quietBehavior === 'wake'
+                            ? `Avisa assim que o descanso termina (${wakeTimeLabel}) e segue o ciclo.`
+                            : 'Ignora o descanso e toca mesmo de madrugada (ex: antibiótico rígido).'}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>Quando começar</label>
+                    <div
+                      className="segmented cols-3"
+                      style={{ marginBottom: startMode === 'default' ? 0 : 10 }}
+                    >
+                      <button
+                        type="button"
+                        className={`seg-btn ${startMode === 'default' ? 'selected' : ''}`}
+                        onClick={() => setStartMode('default')}
+                      >
+                        {initial ? 'Manter atual' : 'Agora'}
+                      </button>
+                      <button
+                        type="button"
+                        className={`seg-btn ${startMode === 'start_time' ? 'selected' : ''}`}
+                        onClick={() => setStartMode('start_time')}
+                      >
+                        A partir das
+                      </button>
+                      <button
+                        type="button"
+                        className={`seg-btn ${startMode === 'last_done' ? 'selected' : ''}`}
+                        onClick={() => setStartMode('last_done')}
+                      >
+                        Já fiz às
+                      </button>
+                    </div>
+                    {startMode === 'start_time' && (
+                      <>
+                        <input
+                          id="activity-start-time"
+                          type="time"
+                          className="input ui-font"
+                          value={startTimeLocal}
+                          onChange={(e) => setStartTimeLocal(e.target.value)}
+                        />
+                        {resolvedStart.kind === 'start_time' && (
+                          <p className="field-hint">
+                            Primeiro alerta{' '}
+                            {isSameLocalDay(resolvedStart.date, resolvedStart.now)
+                              ? 'hoje'
+                              : 'amanhã'}{' '}
+                            às {formatClock(resolvedStart.date, settings.timezone)}.
+                          </p>
+                        )}
+                      </>
+                    )}
+                    {startMode === 'last_done' && (
+                      <>
+                        <input
+                          id="activity-last-done-time"
+                          type="time"
+                          className="input ui-font"
+                          value={lastDoneTimeLocal}
+                          onChange={(e) => setLastDoneTimeLocal(e.target.value)}
+                        />
+                        {resolvedStart.kind === 'last_done' && (
+                          <p className="field-hint">
+                            Última vez{' '}
+                            {isSameLocalDay(resolvedStart.date, resolvedStart.now)
+                              ? 'hoje'
+                              : 'ontem'}{' '}
+                            às {formatClock(resolvedStart.date, settings.timezone)}.
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
-            {hasSilencedPreview && (
-              <p style={{ margin: '8px 0 0', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                Horários riscados caem no seu descanso.
-              </p>
-            )}
           </div>
 
           <div className="sheet-footer">
+            {initial && onTogglePause && (
+              <button
+                type="button"
+                className="btn-secondary-icon"
+                onClick={async () => {
+                  setSaving(true);
+                  await onTogglePause(initial);
+                  onClose();
+                }}
+                disabled={saving}
+                aria-label={initial.paused ? 'Retomar rotina' : 'Pausar rotina'}
+                title={initial.paused ? 'Retomar rotina' : 'Pausar rotina'}
+              >
+                {initial.paused ? <Play size={18} /> : <Pause size={18} />}
+              </button>
+            )}
             {initial && onDelete && (
               <button
                 type="button"
-                className="btn-danger"
+                className={`btn-danger ${confirmDelete ? 'is-confirming' : ''}`}
                 onClick={async () => {
+                  if (!confirmDelete) {
+                    setConfirmDelete(true);
+                    return;
+                  }
                   setSaving(true);
                   await onDelete(initial.id);
                   onClose();
                 }}
                 disabled={saving}
-                aria-label="Excluir rotina"
+                aria-label={confirmDelete ? 'Confirmar exclusão da rotina' : 'Excluir rotina'}
               >
-                <Trash2 size={18} />
+                <Trash2 size={17} />
+                {confirmDelete && <span>Excluir?</span>}
               </button>
             )}
             <button type="submit" className="btn-full" disabled={saving}>

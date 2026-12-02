@@ -1,6 +1,6 @@
 {
   "name": "zelo",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,9 +14,9 @@
   },
   "dependencies": {
     "@capacitor/android": "^7.1.0",
+    "@capacitor/app": "^7.1.2",
     "@capacitor/core": "^7.1.0",
     "@capacitor/local-notifications": "^7.0.1",
-    "@capgo/capacitor-updater": "^7.53.0",
     "@fontsource/inter": "^5.3.0",
     "@fontsource/lora": "^5.3.0",
     "lucide-react": "^0.487.0",
@@ -31,6 +31,6 @@
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.8.3",
     "vite": "^6.2.5",
-    "vitest": "^3.1.1"
+    "vitest": "^4.1.12"
   }
 }
