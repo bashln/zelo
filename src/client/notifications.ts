@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { computeNextOccurrence, formatInterval } from '../shared/scheduler.js';
+import { computeNextOccurrence, formatFrequency } from '../shared/scheduler.js';
 import type { Activity, Settings } from '../shared/types.js';
 
 export const REMINDER_CHANNEL_ID = 'zelo-reminders';
@@ -43,9 +43,10 @@ export function buildNotificationPlan(
 
   for (const activity of activities) {
     if (activity.paused) continue;
+    const freqLabel = formatFrequency(activity.intervalMinutes, activity.timesPerDay);
     const body = activity.notes
-      ? `${activity.notes} · A cada ${formatInterval(activity.intervalMinutes)}`
-      : `Hora da sua rotina (a cada ${formatInterval(activity.intervalMinutes)})`;
+      ? `${activity.notes} · ${freqLabel}`
+      : `Hora da sua rotina (${freqLabel.toLowerCase()})`;
 
     const firstIso = activity.snoozedUntil ?? activity.nextDueAt;
     const firstDate = new Date(firstIso);

@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeNextOccurrence,
+  DAILY_FREQUENCY_PRESETS,
+  formatFrequency,
   formatInterval,
   formatMinutesOfDay,
+  intervalMinutesFromTimesPerDay,
+  isDailyFrequency,
   isInQuietWindow,
   previewSchedule,
+  resolveLastDoneTimeDate,
+  resolveStartTimeDate,
   type QuietWindow,
 } from './scheduler.js';
 
@@ -278,6 +284,61 @@ describe('scheduler', () => {
       expect(formatMinutesOfDay(0)).toBe('00:00');
       expect(formatMinutesOfDay(7 * 60)).toBe('07:00');
       expect(formatMinutesOfDay(21 * 60 + 30)).toBe('21:30');
+    });
+
+    it('converts even daily frequencies (2x, 4x, 6x, 8x) to exact whole-hour intervals', () => {
+      expect(DAILY_FREQUENCY_PRESETS).toEqual([2, 4, 6, 8]);
+      expect(intervalMinutesFromTimesPerDay(2)).toBe(720);
+      expect(intervalMinutesFromTimesPerDay(4)).toBe(360);
+      expect(intervalMinutesFromTimesPerDay(6)).toBe(240);
+      expect(intervalMinutesFromTimesPerDay(8)).toBe(180);
+
+      expect(isDailyFrequency(2)).toBe(true);
+      expect(isDailyFrequency(8)).toBe(true);
+      expect(isDailyFrequency(3)).toBe(false);
+      expect(isDailyFrequency(5)).toBe(false);
+      expect(isDailyFrequency('4')).toBe(false);
+
+      expect(formatFrequency(360, 4)).toBe('4x ao dia (6h)');
+      expect(formatFrequency(180, 8)).toBe('8x ao dia (3h)');
+      expect(formatFrequency(240)).toBe('A cada 4h');
+    });
+  });
+
+  describe('start time and last done time resolution', () => {
+    it('keeps future start time today, and advances past start time on fixed grid or to tomorrow in relative mode', () => {
+      const now = new Date(2026, 11, 2, 10, 0, 0, 0);
+
+      const future = resolveStartTimeDate('14:00', 'fixed', 360, now);
+      expect(future.getDate()).toBe(2);
+      expect(future.getHours()).toBe(14);
+      expect(future.getMinutes()).toBe(0);
+
+      // 08:00 already passed at 10:00 -> fixed 6h grid lands on 14:00 today
+      const pastFixed = resolveStartTimeDate('08:00', 'fixed', 360, now);
+      expect(pastFixed.getDate()).toBe(2);
+      expect(pastFixed.getHours()).toBe(14);
+      expect(pastFixed.getMinutes()).toBe(0);
+
+      // 08:00 already passed at 10:00 -> relative mode schedules tomorrow at 08:00
+      const pastRelative = resolveStartTimeDate('08:00', 'relative', 360, now);
+      expect(pastRelative.getDate()).toBe(3);
+      expect(pastRelative.getHours()).toBe(8);
+      expect(pastRelative.getMinutes()).toBe(0);
+    });
+
+    it('resolves last done time to today if in the past, or yesterday if later than now', () => {
+      const now = new Date(2026, 11, 2, 10, 0, 0, 0);
+
+      const earlierToday = resolveLastDoneTimeDate('08:30', now);
+      expect(earlierToday.getDate()).toBe(2);
+      expect(earlierToday.getHours()).toBe(8);
+      expect(earlierToday.getMinutes()).toBe(30);
+
+      const lastNight = resolveLastDoneTimeDate('22:00', now);
+      expect(lastNight.getDate()).toBe(1);
+      expect(lastNight.getHours()).toBe(22);
+      expect(lastNight.getMinutes()).toBe(0);
     });
   });
 });

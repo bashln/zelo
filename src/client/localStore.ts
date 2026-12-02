@@ -1,5 +1,7 @@
 import {
   computeNextOccurrence,
+  intervalMinutesFromTimesPerDay,
+  isDailyFrequency,
   isInQuietWindow,
 } from '../shared/scheduler.js';
 import type {
@@ -171,7 +173,11 @@ export class LocalZeloStore {
   createActivity(input: CreateActivityInput, now = new Date()): Activity {
     const { quietWindow, timezone } = this.state.settings;
     const nowIso = now.toISOString();
-    const quietBehavior = input.quietBehavior ?? (input.intervalMinutes >= 480 ? 'wake' : 'skip');
+    const timesPerDay = isDailyFrequency(input.timesPerDay) ? input.timesPerDay : undefined;
+    const intervalMinutes = timesPerDay
+      ? intervalMinutesFromTimesPerDay(timesPerDay)
+      : Math.round(input.intervalMinutes);
+    const quietBehavior = input.quietBehavior ?? (intervalMinutes >= 480 ? 'wake' : 'skip');
 
     let anchor: Date;
     let nextAt: Date;
@@ -182,7 +188,7 @@ export class LocalZeloStore {
       const res = computeNextOccurrence({
         from: lastDone,
         anchor: lastDone,
-        intervalMinutes: input.intervalMinutes,
+        intervalMinutes,
         mode: input.mode,
         quietBehavior,
         quietWindow,
@@ -198,7 +204,7 @@ export class LocalZeloStore {
         const res = computeNextOccurrence({
           from: new Date(requested.getTime() - 1000),
           anchor: requested,
-          intervalMinutes: input.intervalMinutes,
+          intervalMinutes,
           mode: input.mode,
           quietBehavior,
           quietWindow,
@@ -217,7 +223,7 @@ export class LocalZeloStore {
       const res = computeNextOccurrence({
         from: now,
         anchor: now,
-        intervalMinutes: input.intervalMinutes,
+        intervalMinutes,
         mode: input.mode,
         quietBehavior,
         quietWindow,
@@ -234,7 +240,8 @@ export class LocalZeloStore {
       id: makeId(),
       title: input.title.trim(),
       notes: (input.notes ?? '').trim(),
-      intervalMinutes: Math.round(input.intervalMinutes),
+      intervalMinutes,
+      ...(timesPerDay ? { timesPerDay } : {}),
       mode: input.mode,
       quietBehavior,
       anchorAt: anchor.toISOString(),
@@ -262,7 +269,20 @@ export class LocalZeloStore {
     const { quietWindow, timezone } = this.state.settings;
     const title = input.title !== undefined ? input.title.trim() : existing.title;
     const notes = input.notes !== undefined ? input.notes.trim() : existing.notes;
-    const intervalMinutes = input.intervalMinutes ?? existing.intervalMinutes;
+    const nextTimesPerDay =
+      input.timesPerDay === null
+        ? undefined
+        : isDailyFrequency(input.timesPerDay)
+          ? input.timesPerDay
+          : input.intervalMinutes !== undefined &&
+              existing.timesPerDay !== undefined &&
+              input.intervalMinutes !== intervalMinutesFromTimesPerDay(existing.timesPerDay)
+            ? undefined
+            : existing.timesPerDay;
+    const intervalMinutes =
+      isDailyFrequency(input.timesPerDay)
+        ? intervalMinutesFromTimesPerDay(input.timesPerDay)
+        : (input.intervalMinutes ?? existing.intervalMinutes);
     const mode = input.mode ?? existing.mode;
     const quietBehavior = input.quietBehavior ?? existing.quietBehavior ?? 'skip';
     const paused = input.paused !== undefined ? input.paused : existing.paused;
@@ -315,6 +335,7 @@ export class LocalZeloStore {
       }
     } else if (
       input.intervalMinutes !== undefined ||
+      input.timesPerDay !== undefined ||
       input.mode !== undefined ||
       input.quietBehavior !== undefined
     ) {
@@ -332,11 +353,13 @@ export class LocalZeloStore {
       snoozedUntil = null;
     }
 
+    const { timesPerDay: _prevTimesPerDay, ...existingBase } = existing;
     const updated: Activity = {
-      ...existing,
+      ...existingBase,
       title,
       notes,
       intervalMinutes,
+      ...(nextTimesPerDay ? { timesPerDay: nextTimesPerDay } : {}),
       mode,
       quietBehavior,
       anchorAt,

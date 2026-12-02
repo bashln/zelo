@@ -1,4 +1,4 @@
-import type { QuietBehavior, QuietWindow, ScheduleMode } from './scheduler.js';
+import type { DailyFrequency, QuietBehavior, QuietWindow, ScheduleMode } from './scheduler.js';
 
 export type ActivityAction = 'done' | 'skipped' | 'snoozed';
 export type FontPreference = 'serif' | 'sans';
@@ -20,6 +20,7 @@ export interface Activity {
   title: string;
   notes: string;
   intervalMinutes: number;
+  timesPerDay?: DailyFrequency;
   mode: ScheduleMode;
   quietBehavior?: QuietBehavior;
   anchorAt: string;
@@ -44,6 +45,7 @@ export interface CreateActivityInput {
   title: string;
   notes?: string;
   intervalMinutes: number;
+  timesPerDay?: DailyFrequency;
   mode: ScheduleMode;
   quietBehavior?: QuietBehavior;
   firstDueAt?: string;
@@ -54,6 +56,7 @@ export interface UpdateActivityInput {
   title?: string;
   notes?: string;
   intervalMinutes?: number;
+  timesPerDay?: DailyFrequency | null;
   mode?: ScheduleMode;
   quietBehavior?: QuietBehavior;
   firstDueAt?: string;

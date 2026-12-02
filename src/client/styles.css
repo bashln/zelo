@@ -589,6 +589,11 @@ button {
   margin-bottom: 10px;
 }
 
+.preset-grid.cols-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+
 .preset-btn {
   min-height: 38px;
   padding: 0 14px;

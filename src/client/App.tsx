@@ -10,7 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
-  formatInterval,
+  formatFrequency,
   formatMinutesOfDay,
   isInQuietWindow,
 } from '../shared/scheduler.js';
@@ -344,7 +344,7 @@ export function App() {
             <h3 className="card-title">{activity.title}</h3>
             <p className="card-sub">
               {activity.notes ? `${activity.notes} · ` : ''}
-              A cada {formatInterval(activity.intervalMinutes)} · {modeLabel}
+              {formatFrequency(activity.intervalMinutes, activity.timesPerDay)} · {modeLabel}
             </p>
           </div>
           {!activity.paused ? (
