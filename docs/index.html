@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1e6b58" />
+    <title>Zelo — Lembretes por intervalo que respeitam o seu descanso</title>
+    <meta
+      name="description"
+      content="App Android gratuito e 100% offline para lembrar remédios, água, colírio e rotinas sem acordar você na hora do descanso."
+    />
+    <meta property="og:title" content="Zelo — Lembretes no seu ritmo" />
+    <meta
+      property="og:description"
+      content="Lembretes por intervalo (2x, 4x, 6x, 8x ao dia) com horário de descanso inteligente. Grátis, sem conta e sem anúncios."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:wght@600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #f5f2eb;
+        --surface: #ffffff;
+        --surface-muted: #eeebe2;
+        --text: #1a2420;
+        --text-muted: #5d6a64;
+        --border: #dfd9cc;
+        --primary: #1e6b58;
+        --primary-hover: #175747;
+        --primary-soft: #e3f3ed;
+        --indigo: #3d348b;
+        --indigo-soft: #eae7f7;
+        --shadow: 0 12px 34px rgba(26, 36, 32, 0.08);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .container {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 0 20px;
+      }
+
+      /* Top nav */
+      .nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 20px 0 12px;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 11px;
+        text-decoration: none;
+        color: inherit;
+      }
+
+      .brand img {
+        width: 38px;
+        height: 38px;
+        border-radius: 12px;
+        display: block;
+      }
+
+      .brand strong {
+        font-family: 'Lora', Georgia, serif;
+        font-size: 1.45rem;
+        letter-spacing: -0.02em;
+      }
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        font-size: 0.9rem;
+        font-weight: 600;
+      }
+
+      .nav-links a {
+        color: var(--text-muted);
+        text-decoration: none;
+      }
+
+      .nav-links a:hover {
+        color: var(--primary);
+      }
+
+      /* Hero */
+      .hero {
+        text-align: center;
+        padding: 36px 0 32px;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: var(--primary-soft);
+        color: var(--primary);
+        font-size: 0.84rem;
+        font-weight: 700;
+        margin-bottom: 18px;
+      }
+
+      h1 {
+        margin: 0 auto 14px;
+        max-width: 680px;
+        font-family: 'Lora', Georgia, serif;
+        font-size: clamp(2rem, 5vw, 3.05rem);
+        line-height: 1.12;
+        letter-spacing: -0.02em;
+      }
+
+      .hero-sub {
+        margin: 0 auto 28px;
+        max-width: 560px;
+        font-size: 1.06rem;
+        color: var(--text-muted);
+      }
+
+      .cta-group {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 12px;
+        margin-bottom: 12px;
+      }
+
+      .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        min-height: 54px;
+        padding: 0 26px;
+        border-radius: 14px;
+        background: var(--primary);
+        color: #ffffff;
+        text-decoration: none;
+        font-size: 1.02rem;
+        font-weight: 700;
+        box-shadow: 0 10px 24px rgba(30, 107, 88, 0.25);
+        transition: background 0.15s ease, transform 0.1s ease;
+      }
+
+      .btn-primary:hover {
+        background: var(--primary-hover);
+        transform: translateY(-1px);
+      }
+
+      .btn-secondary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 54px;
+        padding: 0 20px;
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        text-decoration: none;
+        font-size: 0.95rem;
+        font-weight: 600;
+      }
+
+      .cta-meta {
+        font-size: 0.83rem;
+        color: var(--text-muted);
+      }
+
+      /* Screenshots */
+      .shots-section {
+        padding: 20px 0 42px;
+      }
+
+      .shots-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 22px;
+        align-items: start;
+      }
+
+      @media (max-width: 780px) {
+        .shots-grid {
+          grid-template-columns: 1fr;
+          max-width: 340px;
+          margin: 0 auto;
+        }
+      }
+
+      .shot-card {
+        text-align: center;
+      }
+
+      .phone-frame {
+        background: #141917;
+        padding: 9px;
+        border-radius: 28px;
+        box-shadow: var(--shadow);
+        border: 1px solid rgba(26, 36, 32, 0.14);
+      }
+
+      .phone-frame img {
+        width: 100%;
+        height: auto;
+        display: block;
+        border-radius: 20px;
+      }
+
+      .shot-caption {
+        margin: 12px 6px 0;
+        font-size: 0.9rem;
+        color: var(--text-muted);
+      }
+
+      .shot-caption strong {
+        display: block;
+        color: var(--text);
+        font-size: 0.96rem;
+        margin-bottom: 2px;
+      }
+
+      /* Install guide */
+      .section-box {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 24px;
+        padding: 28px 24px;
+        margin-bottom: 24px;
+        box-shadow: 0 4px 18px rgba(26, 36, 32, 0.04);
+      }
+
+      .section-box h2 {
+        margin: 0 0 8px;
+        font-family: 'Lora', Georgia, serif;
+        font-size: 1.55rem;
+        letter-spacing: -0.01em;
+      }
+
+      .section-lead {
+        margin: 0 0 20px;
+        color: var(--text-muted);
+        font-size: 0.95rem;
+      }
+
+      .steps-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 16px;
+      }
+
+      @media (max-width: 740px) {
+        .steps-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .step-item {
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 18px;
+      }
+
+      .step-num {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 999px;
+        background: var(--primary);
+        color: #ffffff;
+        font-size: 0.88rem;
+        font-weight: 700;
+        margin-bottom: 10px;
+      }
+
+      .step-item h3 {
+        margin: 0 0 6px;
+        font-size: 1rem;
+      }
+
+      .step-item p {
+        margin: 0;
+        font-size: 0.88rem;
+        color: var(--text-muted);
+      }
+
+      /* Features */
+      .features-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 14px;
+      }
+
+      @media (max-width: 680px) {
+        .features-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .feature-card {
+        padding: 16px 18px;
+        border-radius: 16px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+      }
+
+      .feature-card h3 {
+        margin: 0 0 4px;
+        font-size: 0.98rem;
+      }
+
+      .feature-card p {
+        margin: 0;
+        font-size: 0.87rem;
+        color: var(--text-muted);
+      }
+
+      footer {
+        text-align: center;
+        padding: 22px 0 44px;
+        font-size: 0.84rem;
+        color: var(--text-muted);
+      }
+
+      footer a {
+        color: var(--primary);
+        text-decoration: none;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <nav class="nav">
+        <a class="brand" href="./">
+          <img src="./assets/icon.svg" alt="Ícone do Zelo" />
+          <strong>Zelo</strong>
+        </a>
+        <div class="nav-links">
+          <a href="#como-instalar">Como instalar</a>
+          <a href="https://github.com/bashln/zelo/blob/main/PRIVACY.md">Privacidade</a>
+          <a href="https://github.com/bashln/zelo">GitHub</a>
+        </div>
+      </nav>
+
+      <header class="hero">
+        <div class="badge">Grátis para Android · Sem anúncios · Sem conta</div>
+        <h1>Lembretes por intervalo que respeitam o seu descanso.</h1>
+        <p class="hero-sub">
+          Para remédios, água, colírio ou pausas no dia a dia. O Zelo lembra você de X em X horas
+          e silencia na hora de dormir, sem precisar de internet.
+        </p>
+        <div class="cta-group">
+          <a
+            id="apk-download-btn"
+            class="btn-primary"
+            href="https://github.com/bashln/zelo/releases/latest/download/zelo-v0.1.10.apk"
+          >
+            Baixar Zelo para Android
+          </a>
+          <a class="btn-secondary" href="#como-instalar">Como instalar no celular</a>
+        </div>
+        <div id="release-meta" class="cta-meta">
+          Versão v0.1.10 · APK oficial assinado · Funciona 100% offline
+        </div>
+      </header>
+
+      <section class="shots-section" aria-label="Telas do aplicativo">
+        <div class="shots-grid">
+          <figure class="shot-card">
+            <div class="phone-frame">
+              <img
+                src="./assets/shot-home-light.png"
+                alt="Tela inicial do Zelo mostrando rotinas de remédio e água"
+                loading="eager"
+              />
+            </div>
+            <figcaption class="shot-caption">
+              <strong>Tudo claro num olhar</strong>
+              Marque "Já fiz", adie 15 min ou pule com 1 toque.
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <div class="phone-frame">
+              <img
+                src="./assets/shot-new-routine.png"
+                alt="Tela de criar nova rotina com prévia de horários por dia"
+                loading="lazy"
+              />
+            </div>
+            <figcaption class="shot-caption">
+              <strong>Veja os horários antes</strong>
+              Escolha 2x, 4x, 6x, 8x ao dia ou a cada X horas com prévia na hora.
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <div class="phone-frame">
+              <img
+                src="./assets/shot-home-dark.png"
+                alt="Zelo no tema escuro com horário de descanso"
+                loading="lazy"
+              />
+            </div>
+            <figcaption class="shot-caption">
+              <strong>Tema escuro confortável</strong>
+              Feito para não cansar os olhos de noite.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="como-instalar" class="section-box">
+        <h2>Como instalar no seu Android (30 segundos)</h2>
+        <p class="section-lead">
+          Como o Zelo ainda é distribuído direto pelo GitHub (fora da Play Store), o Android mostra
+          um aviso padrão de segurança na primeira vez. É normal:
+        </p>
+        <div class="steps-grid">
+          <div class="step-item">
+            <div class="step-num">1</div>
+            <h3>Baixe o aplicativo</h3>
+            <p>
+              Toque em <strong>Baixar Zelo para Android</strong> acima. Se o navegador perguntar
+              <em>"Fazer download mesmo assim?"</em>, confirme.
+            </p>
+          </div>
+          <div class="step-item">
+            <div class="step-num">2</div>
+            <h3>Abra o arquivo baixado</h3>
+            <p>
+              Toque em <strong>Abrir</strong> e, se o celular pedir permissão para instalar apps do
+              navegador, ative e toque em <strong>Instalar</strong>.
+            </p>
+          </div>
+          <div class="step-item">
+            <div class="step-num">3</div>
+            <h3>Permita os alertas</h3>
+            <p>
+              Ao abrir o Zelo, toque em <strong>Permitir</strong> para que os lembretes toquem na
+              hora certa mesmo sem internet.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section-box">
+        <h2>Por que as pessoas usam o Zelo</h2>
+        <p class="section-lead">Simples para quem só quer lembrar na hora certa, sem distrações.</p>
+        <div class="features-grid">
+          <div class="feature-card">
+            <h3>🌙 Respeita seu horário de dormir</h3>
+            <p>
+              Você escolhe quando descansa (ex: 21h–07h). O Zelo continua contando em silêncio e
+              só toca quando você acorda — ou avisa em emergências se você marcar.
+            </p>
+          </div>
+          <div class="feature-card">
+            <h3>⏰ Dois jeitos de contar o atraso</h3>
+            <p>
+              Mantenha horários fixos (08h, 12h, 16h, 20h) ou conte o intervalo só depois que você
+              marcar <em>Já fiz</em>.
+            </p>
+          </div>
+          <div class="feature-card">
+            <h3>🔒 Privacidade de verdade</h3>
+            <p>
+              Suas rotinas e remédios ficam só no seu celular. Sem login, sem nuvem, sem rastreadores
+              e com opção de notificações discretas na tela bloqueada.
+            </p>
+          </div>
+          <div class="feature-card">
+            <h3>⚡ Atualização segura dentro do app</h3>
+            <p>
+              Quando sair novidade, você pode atualizar direto em <em>Ajustes → Verificar</em> com
+              validação criptográfica (SHA-256).
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <footer>
+        Zelo é código aberto e gratuito ·
+        <a href="https://github.com/bashln/zelo/blob/main/PRIVACY.md">Política de Privacidade</a> ·
+        <a href="https://github.com/bashln/zelo/blob/main/SECURITY.md">Segurança</a> ·
+        <a href="https://github.com/bashln/zelo/releases">Todas as versões</a>
+        <p style="margin: 8px 0 0; font-size: 0.78rem">
+          Aviso: o Zelo é um apoio pessoal de rotina e não substitui orientação médica.
+        </p>
+      </footer>
+    </div>
+
+    <script>
+      fetch('https://api.github.com/repos/bashln/zelo/releases/latest', {
+        headers: { Accept: 'application/vnd.github+json' },
+      })
+        .then(function (r) {
+          return r.ok ? r.json() : null;
+        })
+        .then(function (rel) {
+          if (!rel || !rel.assets) return;
+          var apk = rel.assets.find(function (a) {
+            return a.name && a.name.endsWith('.apk');
+          });
+          if (apk && apk.browser_download_url) {
+            document.getElementById('apk-download-btn').href = apk.browser_download_url;
+          }
+          if (rel.tag_name) {
+            document.getElementById('release-meta').textContent =
+              'Versão ' + rel.tag_name + ' · APK oficial assinado · Funciona 100% offline';
+          }
+        })
+        .catch(function () {});
+    </script>
+  </body>
+</html>

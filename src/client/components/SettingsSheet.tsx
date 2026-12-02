@@ -116,40 +116,6 @@ export function SettingsSheet({
         </div>
 
         <div className="sheet-body">
-          <div className="preview-box">
-            <div className="preview-title">
-              <Download size={14} />
-              <span>Atualizações do Zelo (v{APP_VERSION})</span>
-            </div>
-            <div className="settings-inline-row">
-              <span className="settings-muted-copy">
-                {otaMessage ??
-                  (otaUpdate
-                    ? `Nova versão v${otaUpdate.version} verificada (SHA-256).`
-                    : 'Verifica sob demanda via GitHub (SHA-256).')}
-              </span>
-              {otaUpdate ? (
-                <button
-                  type="button"
-                  className="btn-tonal-sm"
-                  disabled={otaBusy}
-                  onClick={() => void onApplyOta()}
-                >
-                  {otaBusy ? 'Baixando...' : 'Atualizar'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="preset-btn"
-                  disabled={otaBusy}
-                  onClick={() => void onCheckOta()}
-                >
-                  {otaBusy ? 'Verificando...' : 'Verificar'}
-                </button>
-              )}
-            </div>
-          </div>
-
           <div className="field">
             <label className="field-label-icon">
               <Moon size={14} />
@@ -216,40 +182,6 @@ export function SettingsSheet({
             )}
           </div>
 
-          <div className="preview-box">
-            <div className="preview-title">
-              <Download size={14} />
-              <span>Atualizações do Zelo (v{APP_VERSION})</span>
-            </div>
-            <div className="settings-inline-row">
-              <span className="settings-muted-copy">
-                {otaMessage ??
-                  (otaUpdate
-                    ? `Nova versão v${otaUpdate.version} verificada (SHA-256).`
-                    : 'Verifica sob demanda via GitHub (SHA-256).')}
-              </span>
-              {otaUpdate ? (
-                <button
-                  type="button"
-                  className="btn-tonal-sm"
-                  disabled={otaBusy}
-                  onClick={() => void onApplyOta()}
-                >
-                  {otaBusy ? 'Baixando...' : 'Atualizar'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="preset-btn"
-                  disabled={otaBusy}
-                  onClick={() => void onCheckOta()}
-                >
-                  {otaBusy ? 'Verificando...' : 'Verificar'}
-                </button>
-              )}
-            </div>
-          </div>
-
           <div className="field">
             <label>Fonte do aplicativo</label>
             <div className="segmented">
@@ -269,40 +201,6 @@ export function SettingsSheet({
               >
                 Aa · Sans (Inter)
               </button>
-            </div>
-          </div>
-
-          <div className="preview-box">
-            <div className="preview-title">
-              <Download size={14} />
-              <span>Atualizações do Zelo (v{APP_VERSION})</span>
-            </div>
-            <div className="settings-inline-row">
-              <span className="settings-muted-copy">
-                {otaMessage ??
-                  (otaUpdate
-                    ? `Nova versão v${otaUpdate.version} verificada (SHA-256).`
-                    : 'Verifica sob demanda via GitHub (SHA-256).')}
-              </span>
-              {otaUpdate ? (
-                <button
-                  type="button"
-                  className="btn-tonal-sm"
-                  disabled={otaBusy}
-                  onClick={() => void onApplyOta()}
-                >
-                  {otaBusy ? 'Baixando...' : 'Atualizar'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="preset-btn"
-                  disabled={otaBusy}
-                  onClick={() => void onCheckOta()}
-                >
-                  {otaBusy ? 'Verificando...' : 'Verificar'}
-                </button>
-              )}
             </div>
           </div>
 
