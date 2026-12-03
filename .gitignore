@@ -10,3 +10,5 @@ progress.json
 errors.json
 trash/
 screenshots/
+
+.agents/trust/*.bak

@@ -7,16 +7,20 @@
     "hash": "5d51cf80d44e",
     "status": 0
   },
+  "shell-syntax": {
+    "hash": "e3b0c44298fc",
+    "status": 0
+  },
   "typecheck": {
-    "hash": "ba163945f992",
+    "hash": "2163afa30af0",
     "status": 0
   },
   "unit-tests": {
-    "hash": "974a1fcc5636",
+    "hash": "895f8de326d9",
     "status": 0
   },
   "web-build": {
-    "hash": "4a3ab0249737",
+    "hash": "5d253bdbda0b",
     "status": 0
   },
   "whitespace": {
