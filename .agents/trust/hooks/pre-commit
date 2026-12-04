@@ -1,0 +1,4 @@
+#!/bin/sh
+# Gate estático do contrato de confiança. Bypass consciente: git commit --no-verify.
+[ -x bin/trust-check ] || exit 0
+exec bin/trust-check . --static
