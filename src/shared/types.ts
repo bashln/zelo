@@ -39,12 +39,23 @@ export interface Activity {
   updatedAt: string;
 }
 
+/**
+ * `live` means the user confirmed at the moment it happened.
+ * `backfill` means the user told the app later that it happened at `actedAt`.
+ */
+export type ActivityEventSource = 'live' | 'backfill';
+
 export interface ActivityEvent {
   id: string;
   activityId: string;
   action: ActivityAction;
+  /** The reminder instance this action resolves. */
   scheduledFor: string;
+  /** When the action actually happened, as asserted by the user. */
   actedAt: string;
+  /** When the app was told about it. */
+  recordedAt: string;
+  source: ActivityEventSource;
 }
 
 export interface CreateActivityInput {

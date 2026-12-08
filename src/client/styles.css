@@ -1157,6 +1157,94 @@ button {
   background: var(--primary-hover);
 }
 
+/* "Quando foi?" backfill sheet */
+.when-lead {
+  margin: 0 0 14px;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.when-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.when-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 58px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  text-align: left;
+}
+
+.when-choice:disabled {
+  opacity: 0.55;
+}
+
+.when-choice.is-selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.when-choice-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.when-choice-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.when-choice-sub {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.when-choice-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.when-choice.is-selected .when-choice-mark {
+  border-color: var(--primary);
+  background: radial-gradient(circle, var(--primary) 0 5px, var(--surface) 6px);
+}
+
+.when-custom-input {
+  margin-top: 10px;
+}
+
+.when-error {
+  margin: 10px 2px 0;
+  font-size: 0.78rem;
+  color: var(--danger);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .btn-danger {
   display: inline-flex;
   align-items: center;

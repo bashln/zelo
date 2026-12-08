@@ -89,8 +89,8 @@ describe('LocalZeloStore (100% offline)', () => {
     );
 
     // Snooze 15 min when due -> now + 15 min
-    const snoozed = store.snoozeActivity(fixed.id, 15, spDate('2026-12-01T12:00:00'));
-    expect(snoozed?.snoozedUntil).toBe(spDate('2026-12-01T12:15:00').toISOString());
+    const snoozed = store.snoozeActivity(fixed.id, 15, { now: spDate('2026-12-01T12:00:00') });
+    expect(snoozed?.activity.snoozedUntil).toBe(spDate('2026-12-01T12:15:00').toISOString());
 
     // Snooze 15 min when upcoming (before due time) -> pushes due time forward, never pulls backward
     const future = store.createActivity(
@@ -102,18 +102,18 @@ describe('LocalZeloStore (100% offline)', () => {
       },
       spDate('2026-12-01T10:00:00'),
     );
-    const snoozedFuture = store.snoozeActivity(future.id, 15, spDate('2026-12-01T11:00:00'));
-    expect(snoozedFuture?.snoozedUntil).toBe(spDate('2026-12-01T16:15:00').toISOString());
+    const snoozedFuture = store.snoozeActivity(future.id, 15, { now: spDate('2026-12-01T11:00:00') });
+    expect(snoozedFuture?.activity.snoozedUntil).toBe(spDate('2026-12-01T16:15:00').toISOString());
 
     // Done late at 13:00 -> fixed stays on 16:00
-    const afterDone = store.completeOrSkipActivity(fixed.id, 'done', spDate('2026-12-01T13:00:00'));
-    expect(afterDone?.snoozedUntil).toBeNull();
-    expect(afterDone?.nextDueAt).toBe(spDate('2026-12-01T16:00:00').toISOString());
+    const afterDone = store.completeOrSkipActivity(fixed.id, 'done', { now: spDate('2026-12-01T13:00:00') });
+    expect(afterDone?.activity.snoozedUntil).toBeNull();
+    expect(afterDone?.activity.nextDueAt).toBe(spDate('2026-12-01T16:00:00').toISOString());
 
     // Skip at 20:00 -> skips 00:00 & 04:00 -> next 08:00
-    const afterSkip = store.completeOrSkipActivity(fixed.id, 'skipped', spDate('2026-12-01T20:00:00'));
-    expect(afterSkip?.nextDueAt).toBe(spDate('2026-12-02T08:00:00').toISOString());
-    expect(afterSkip?.skippedInQuiet).toHaveLength(2);
+    const afterSkip = store.completeOrSkipActivity(fixed.id, 'skipped', { now: spDate('2026-12-01T20:00:00') });
+    expect(afterSkip?.activity.nextDueAt).toBe(spDate('2026-12-02T08:00:00').toISOString());
+    expect(afterSkip?.activity.skippedInQuiet).toHaveLength(2);
 
     // Relative mode: done at 13:00 -> next 17:00
     const rel = store.createActivity(
@@ -125,8 +125,8 @@ describe('LocalZeloStore (100% offline)', () => {
       },
       spDate('2026-12-01T08:00:00'),
     );
-    const relDone = store.completeOrSkipActivity(rel.id, 'done', spDate('2026-12-01T13:00:00'));
-    expect(relDone?.nextDueAt).toBe(spDate('2026-12-01T17:00:00').toISOString());
+    const relDone = store.completeOrSkipActivity(rel.id, 'done', { now: spDate('2026-12-01T13:00:00') });
+    expect(relDone?.activity.nextDueAt).toBe(spDate('2026-12-01T17:00:00').toISOString());
   });
 
   it('defaults quietWindow to disabled and appearance to serif + system theme', () => {
@@ -194,8 +194,8 @@ describe('LocalZeloStore (100% offline)', () => {
       spDate('2026-12-01T19:00:00'),
     );
 
-    const afterDone = store.completeOrSkipActivity(before.id, 'done', spDate('2026-12-01T20:00:00'));
-    expect(afterDone?.nextDueAt).toBe(spDate('2026-12-02T08:00:00').toISOString());
+    const afterDone = store.completeOrSkipActivity(before.id, 'done', { now: spDate('2026-12-01T20:00:00') });
+    expect(afterDone?.activity.nextDueAt).toBe(spDate('2026-12-02T08:00:00').toISOString());
 
     const restored = store.restoreActivity(before);
     expect(restored?.nextDueAt).toBe(spDate('2026-12-01T20:00:00').toISOString());
@@ -380,8 +380,8 @@ describe('Android LocalNotifications planner', () => {
       now,
     );
 
-    store.completeOrSkipActivity(med.id, 'done', now);
-    store.completeOrSkipActivity(water.id, 'done', now);
+    store.completeOrSkipActivity(med.id, 'done', { now });
+    store.completeOrSkipActivity(water.id, 'done', { now });
     expect(store.listRecentEvents()).toHaveLength(2);
 
     // Deleting med removes its historical events too
@@ -434,5 +434,211 @@ describe('Android LocalNotifications planner', () => {
       expect(item.body).not.toContain('Insulina');
       expect(item.body).not.toContain('10 unidades');
     }
+  });
+});
+
+describe('Registro retroativo (backfill)', () => {
+  it('counts a relative schedule from when it was actually done', () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    const now = spDate('2026-12-01T09:12:00');
+    const water = store.createActivity(
+      {
+        title: 'Beber água',
+        intervalMinutes: 180,
+        mode: 'relative',
+        firstDueAt: spDate('2026-12-01T07:00:00').toISOString(),
+      },
+      spDate('2026-12-01T02:00:00'),
+    );
+
+    const result = store.completeOrSkipActivity(water.id, 'done', {
+      now,
+      actedAt: spDate('2026-12-01T07:00:00'),
+    });
+
+    // Next alert is 10:00 (07:00 + 3h), not 12:12 (the tap + 3h).
+    expect(result?.activity.nextDueAt).toBe(spDate('2026-12-01T10:00:00').toISOString());
+    expect(result?.activity.lastCompletedAt).toBe(spDate('2026-12-01T07:00:00').toISOString());
+    expect(result?.event).toMatchObject({
+      action: 'done',
+      scheduledFor: spDate('2026-12-01T07:00:00').toISOString(),
+      actedAt: spDate('2026-12-01T07:00:00').toISOString(),
+      recordedAt: now.toISOString(),
+      source: 'backfill',
+    });
+  });
+
+  it('shows the next slot as overdue when the interval already elapsed', () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    const now = spDate('2026-12-01T09:12:00');
+    const hourly = store.createActivity(
+      {
+        title: 'Gotas',
+        intervalMinutes: 60,
+        mode: 'relative',
+        firstDueAt: spDate('2026-12-01T07:00:00').toISOString(),
+      },
+      spDate('2026-12-01T06:00:00'),
+    );
+
+    const result = store.completeOrSkipActivity(hourly.id, 'done', {
+      now,
+      actedAt: spDate('2026-12-01T07:00:00'),
+    });
+
+    // 08:00 is in the past, so the card keeps showing the missed instance.
+    expect(result?.activity.nextDueAt).toBe(spDate('2026-12-01T08:00:00').toISOString());
+  });
+
+  it('keeps the fixed grid and still records the slot time', () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    const now = spDate('2026-12-01T13:00:00');
+    const med = store.createActivity(
+      {
+        title: 'Remédio',
+        intervalMinutes: 240,
+        mode: 'fixed',
+        firstDueAt: spDate('2026-12-01T12:00:00').toISOString(),
+      },
+      spDate('2026-12-01T10:00:00'),
+    );
+
+    const result = store.completeOrSkipActivity(med.id, 'done', {
+      now,
+      actedAt: spDate('2026-12-01T12:00:00'),
+    });
+
+    expect(result?.activity.nextDueAt).toBe(spDate('2026-12-01T16:00:00').toISOString());
+    expect(result?.event).toMatchObject({
+      actedAt: spDate('2026-12-01T12:00:00').toISOString(),
+      recordedAt: now.toISOString(),
+      source: 'backfill',
+    });
+  });
+
+  it('marks a confirmation made at the moment as live', () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    const now = spDate('2026-12-01T09:12:00');
+    const water = store.createActivity(
+      {
+        title: 'Beber água',
+        intervalMinutes: 180,
+        mode: 'relative',
+        firstDueAt: spDate('2026-12-01T07:00:00').toISOString(),
+      },
+      spDate('2026-12-01T02:00:00'),
+    );
+
+    const result = store.completeOrSkipActivity(water.id, 'done', { now });
+    expect(result?.event.source).toBe('live');
+    expect(result?.event.recordedAt).toBe(now.toISOString());
+  });
+
+  it('rejects an actedAt in the future', () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    const now = spDate('2026-12-01T09:00:00');
+    const water = store.createActivity(
+      {
+        title: 'Beber água',
+        intervalMinutes: 180,
+        mode: 'relative',
+        firstDueAt: spDate('2026-12-01T07:00:00').toISOString(),
+      },
+      spDate('2026-12-01T02:00:00'),
+    );
+
+    expect(() =>
+      store.completeOrSkipActivity(water.id, 'done', {
+        now,
+        actedAt: spDate('2026-12-01T10:00:00'),
+      }),
+    ).toThrow(/actedAt must not be after now/);
+  });
+
+  it('removes the completion event when Undo restores the snapshot', () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    const now = spDate('2026-12-01T09:12:00');
+    const water = store.createActivity(
+      {
+        title: 'Beber água',
+        intervalMinutes: 180,
+        mode: 'relative',
+        firstDueAt: spDate('2026-12-01T07:00:00').toISOString(),
+      },
+      spDate('2026-12-01T02:00:00'),
+    );
+    const snapshot = structuredClone(store.getActivity(water.id)!);
+    const result = store.completeOrSkipActivity(water.id, 'done', {
+      now,
+      actedAt: spDate('2026-12-01T07:00:00'),
+    });
+    expect(store.listRecentEvents()).toHaveLength(1);
+
+    store.restoreActivity(snapshot, result?.event.id);
+
+    expect(store.listRecentEvents()).toHaveLength(0);
+    expect(store.getActivity(water.id)?.nextDueAt).toBe(snapshot.nextDueAt);
+  });
+
+  it('records "Já fiz às" from the edit sheet once, without duplicating on resave', () => {
+    const store = new LocalZeloStore(createMemoryStorage(), TZ);
+    const now = spDate('2026-12-01T09:12:00');
+    const water = store.createActivity(
+      {
+        title: 'Beber água',
+        intervalMinutes: 180,
+        mode: 'relative',
+        firstDueAt: spDate('2026-12-01T12:00:00').toISOString(),
+      },
+      spDate('2026-12-01T02:00:00'),
+    );
+
+    const updated = store.updateActivity(
+      water.id,
+      { lastDoneAt: spDate('2026-12-01T07:00:00').toISOString() },
+      now,
+    );
+    expect(updated?.lastCompletedAt).toBe(spDate('2026-12-01T07:00:00').toISOString());
+    expect(store.listRecentEvents()).toHaveLength(1);
+    expect(store.listRecentEvents()[0]).toMatchObject({
+      action: 'done',
+      actedAt: spDate('2026-12-01T07:00:00').toISOString(),
+      source: 'backfill',
+    });
+
+    // Saving the same assertion again must not inflate the daily count.
+    store.updateActivity(water.id, { lastDoneAt: spDate('2026-12-01T07:00:00').toISOString() }, now);
+    expect(store.listRecentEvents()).toHaveLength(1);
+  });
+
+  it('normalizes events persisted before recordedAt and source existed', () => {
+    const storage = createMemoryStorage();
+    storage.setItem(
+      'zelo:state:v1',
+      JSON.stringify({
+        version: 1,
+        settings: {
+          quietWindow: { enabled: false, startMinute: 21 * 60, endMinute: 7 * 60 },
+          timezone: TZ,
+        },
+        activities: [],
+        events: [
+          {
+            id: 'legacy-event',
+            activityId: 'legacy-activity',
+            action: 'done',
+            scheduledFor: spDate('2026-12-01T07:00:00').toISOString(),
+            actedAt: spDate('2026-12-01T09:12:00').toISOString(),
+          },
+        ],
+      }),
+    );
+
+    const store = new LocalZeloStore(storage, TZ);
+    expect(store.listRecentEvents()[0]).toMatchObject({
+      id: 'legacy-event',
+      recordedAt: spDate('2026-12-01T09:12:00').toISOString(),
+      source: 'live',
+    });
   });
 });
