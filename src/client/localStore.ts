@@ -6,7 +6,9 @@ import {
 } from '../shared/scheduler.js';
 import type {
   Activity,
+  ActivityAction,
   ActivityEvent,
+  ActivityEventSource,
   AppearanceSettings,
   CreateActivityInput,
   PrivacySettings,
@@ -36,10 +38,45 @@ interface PersistedState {
   events: ActivityEvent[];
 }
 
+interface LegacyActivityEvent {
+  id: string;
+  activityId: string;
+  action: ActivityAction;
+  scheduledFor: string;
+  actedAt: string;
+  recordedAt?: string;
+  source?: ActivityEventSource;
+}
+
+export interface CompleteActivityOptions {
+  /** Device clock when the action was confirmed. Defaults to now. */
+  now?: Date;
+  /**
+   * When the action actually happened. Defaults to `now`.
+   * A past value is a backfill; a future value is rejected.
+   */
+  actedAt?: Date;
+}
+
+export interface ActivityActionResult {
+  activity: Activity;
+  event: ActivityEvent;
+}
+
 const STORAGE_KEY = 'zelo:state:v1';
 const DEFAULT_DND_START = 21 * 60;
 const DEFAULT_DND_END = 7 * 60;
 const MAX_EVENTS = 100;
+
+function normalizeEvent(event: LegacyActivityEvent): ActivityEvent {
+  const actedAt = typeof event.actedAt === 'string' ? event.actedAt : new Date(0).toISOString();
+  return {
+    ...event,
+    actedAt,
+    recordedAt: typeof event.recordedAt === 'string' ? event.recordedAt : actedAt,
+    source: event.source === 'backfill' ? 'backfill' : 'live',
+  };
+}
 
 function makeId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -86,7 +123,9 @@ export class LocalZeloStore {
               },
             },
             activities: parsed.activities,
-            events: Array.isArray(parsed.events) ? parsed.events : [],
+            events: Array.isArray(parsed.events)
+              ? (parsed.events as LegacyActivityEvent[]).map(normalizeEvent)
+              : [],
           };
         }
       } catch {
@@ -307,9 +346,14 @@ export class LocalZeloStore {
     let nextDueAt = existing.nextDueAt;
     let skippedInQuiet = existing.skippedInQuiet;
     let snoozedUntil = existing.snoozedUntil;
+    let lastCompletedAt = existing.lastCompletedAt;
+    let recordedEvent: ActivityEvent | null = null;
 
     if (input.lastDoneAt) {
       const lastDone = new Date(input.lastDoneAt);
+      if (lastDone.getTime() > now.getTime()) {
+        throw new Error('lastDoneAt must not be after now');
+      }
       const res = computeNextOccurrence({
         from: lastDone,
         anchor: lastDone,
@@ -326,6 +370,9 @@ export class LocalZeloStore {
           ? nextDueAt
           : lastDone.toISOString();
       snoozedUntil = null;
+      // "Já fiz às" is a completion assertion, so it belongs in the history too.
+      lastCompletedAt = lastDone.toISOString();
+      recordedEvent = this.buildEvent(id, 'done', lastDone.toISOString(), lastDone, now);
     } else if (input.firstDueAt) {
       const requested = new Date(input.firstDueAt);
       anchorAt = requested.toISOString();
@@ -383,12 +430,16 @@ export class LocalZeloStore {
       snoozedUntil,
       paused,
       skippedInQuiet,
+      lastCompletedAt,
       updatedAt: now.toISOString(),
     };
 
     this.save({
       ...this.state,
       activities: this.state.activities.map((a) => (a.id === id ? updated : a)),
+      events: recordedEvent
+        ? this.appendEvent(this.state.events, recordedEvent)
+        : this.state.events,
     });
 
     return updated;
@@ -429,17 +480,65 @@ export class LocalZeloStore {
     }
   }
 
-  completeOrSkipActivity(id: string, action: 'done' | 'skipped', now = new Date()): Activity | null {
+  private buildEvent(
+    activityId: string,
+    action: ActivityAction,
+    scheduledFor: string,
+    actedAt: Date,
+    now: Date,
+  ): ActivityEvent {
+    return {
+      id: makeId(),
+      activityId,
+      action,
+      scheduledFor,
+      actedAt: actedAt.toISOString(),
+      recordedAt: now.toISOString(),
+      source: actedAt.getTime() < now.getTime() ? 'backfill' : 'live',
+    };
+  }
+
+  /**
+   * Prepends the event, dropping an earlier `done` for the same instance so a
+   * repeated edit of "Já fiz às" cannot count the same instance twice.
+   */
+  private appendEvent(events: ActivityEvent[], event: ActivityEvent): ActivityEvent[] {
+    const withoutSameInstance = events.filter(
+      (existing) =>
+        !(
+          existing.activityId === event.activityId &&
+          existing.action === event.action &&
+          existing.actedAt === event.actedAt &&
+          existing.scheduledFor === event.scheduledFor
+        ),
+    );
+    return [event, ...withoutSameInstance].slice(0, MAX_EVENTS);
+  }
+
+  completeOrSkipActivity(
+    id: string,
+    action: 'done' | 'skipped',
+    options: CompleteActivityOptions = {},
+  ): ActivityActionResult | null {
     const existing = this.getActivity(id);
     if (!existing) return null;
+
+    const now = options.now ?? new Date();
+    const actedAt = options.actedAt ?? now;
+    if (actedAt.getTime() > now.getTime()) {
+      throw new Error('actedAt must not be after now');
+    }
 
     const { quietWindow, timezone } = this.state.settings;
     const scheduledFor = existing.snoozedUntil ?? existing.nextDueAt;
     const nowIso = now.toISOString();
+    const actedIso = actedAt.toISOString();
 
     const quietBehavior = existing.quietBehavior ?? 'skip';
+    // A relative schedule counts from when the routine was actually done, not
+    // from the tap. A backfill therefore keeps the intended times.
     const res = computeNextOccurrence({
-      from: now,
+      from: existing.mode === 'relative' ? actedAt : now,
       anchor: new Date(existing.anchorAt),
       intervalMinutes: existing.intervalMinutes,
       mode: existing.mode,
@@ -452,38 +551,37 @@ export class LocalZeloStore {
       ...existing,
       anchorAt:
         existing.mode === 'relative'
-          ? nowIso
+          ? actedIso
           : quietBehavior === 'wake' && res.skippedInQuiet.length > 0
             ? res.nextAt.toISOString()
             : existing.anchorAt,
       nextDueAt: res.nextAt.toISOString(),
       snoozedUntil: null,
       skippedInQuiet: res.skippedInQuiet.map((d) => d.toISOString()),
-      lastCompletedAt: action === 'done' ? nowIso : existing.lastCompletedAt,
+      lastCompletedAt: action === 'done' ? actedIso : existing.lastCompletedAt,
       updatedAt: nowIso,
     };
 
-    const event: ActivityEvent = {
-      id: makeId(),
-      activityId: id,
-      action,
-      scheduledFor,
-      actedAt: nowIso,
-    };
+    const event = this.buildEvent(id, action, scheduledFor, actedAt, now);
 
     this.save({
       ...this.state,
       activities: this.state.activities.map((a) => (a.id === id ? updated : a)),
-      events: [event, ...this.state.events].slice(0, MAX_EVENTS),
+      events: this.appendEvent(this.state.events, event),
     });
 
-    return updated;
+    return { activity: updated, event };
   }
 
-  snoozeActivity(id: string, minutes: number, now = new Date()): Activity | null {
+  snoozeActivity(
+    id: string,
+    minutes: number,
+    options: CompleteActivityOptions = {},
+  ): ActivityActionResult | null {
     const existing = this.getActivity(id);
     if (!existing) return null;
 
+    const now = options.now ?? new Date();
     const scheduledFor = existing.snoozedUntil ?? existing.nextDueAt;
     const scheduledMs = new Date(scheduledFor).getTime();
     const baseMs = Number.isFinite(scheduledMs) ? Math.max(now.getTime(), scheduledMs) : now.getTime();
@@ -496,24 +594,18 @@ export class LocalZeloStore {
       updatedAt: nowIso,
     };
 
-    const event: ActivityEvent = {
-      id: makeId(),
-      activityId: id,
-      action: 'snoozed',
-      scheduledFor,
-      actedAt: nowIso,
-    };
+    const event = this.buildEvent(id, 'snoozed', scheduledFor, now, now);
 
     this.save({
       ...this.state,
       activities: this.state.activities.map((a) => (a.id === id ? updated : a)),
-      events: [event, ...this.state.events].slice(0, MAX_EVENTS),
+      events: this.appendEvent(this.state.events, event),
     });
 
-    return updated;
+    return { activity: updated, event };
   }
 
-  restoreActivity(snapshot: Activity): Activity {
+  restoreActivity(snapshot: Activity, eventId?: string): Activity {
     const exists = this.state.activities.some((a) => a.id === snapshot.id);
     const restored = structuredClone(snapshot);
     this.save({
@@ -521,6 +613,9 @@ export class LocalZeloStore {
       activities: exists
         ? this.state.activities.map((a) => (a.id === snapshot.id ? restored : a))
         : [...this.state.activities, restored],
+      events: eventId
+        ? this.state.events.filter((event) => event.id !== eventId)
+        : this.state.events,
     });
     return restored;
   }

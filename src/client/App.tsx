@@ -54,10 +54,16 @@ import {
 } from './ota.js';
 import { ActivitySheet } from './components/ActivitySheet.js';
 import { SettingsSheet } from './components/SettingsSheet.js';
+import { WhenSheet } from './components/WhenSheet.js';
+
+interface ToastUndo {
+  snapshot: Activity;
+  eventId?: string;
+}
 
 interface ToastState {
   message: string;
-  undoSnapshot?: Activity;
+  undo?: ToastUndo;
 }
 
 export function App() {
@@ -82,6 +88,7 @@ export function App() {
 
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
   const [editingActivity, setEditingActivity] = useState<Activity | null | undefined>(undefined);
+  const [whenFor, setWhenFor] = useState<Activity | null>(null);
   const [otaUpdate, setOtaUpdate] = useState<OtaUpdateInfo | null>(null);
   const [otaBusy, setOtaBusy] = useState(false);
   const [otaMessage, setOtaMessage] = useState<string | null>(null);
@@ -108,6 +115,10 @@ export function App() {
   // Close open sheets via Android Back button or keyboard Escape
   const closeTopSheetRef = useRef<() => boolean>(() => false);
   closeTopSheetRef.current = () => {
+    if (whenFor) {
+      setWhenFor(null);
+      return true;
+    }
     if (editingActivity !== undefined) {
       setEditingActivity(undefined);
       return true;
@@ -145,15 +156,15 @@ export function App() {
     };
   }, []);
 
-  const showToast = useCallback((message: string, undoSnapshot?: Activity) => {
+  const showToast = useCallback((message: string, undo?: ToastUndo) => {
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
-    setToast({ message, undoSnapshot });
+    setToast({ message, undo });
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
       toastTimerRef.current = null;
-    }, undoSnapshot ? 5200 : 3200);
+    }, undo ? 5200 : 3200);
   }, []);
 
   const refreshAndSync = useCallback(
@@ -271,44 +282,59 @@ export function App() {
     store.deleteActivity(id);
     showToast(
       existing ? `"${existing.title}" removida.` : 'Rotina removida.',
-      snapshot,
+      snapshot ? { snapshot } : undefined,
     );
     await refreshAndSync();
   }
 
-  async function handleDone(activity: Activity) {
+  async function handleDone(activity: Activity, actedAt?: Date) {
     const snapshot = structuredClone(activity);
-    const updated = store.completeOrSkipActivity(activity.id, 'done');
-    if (updated) {
+    const result = store.completeOrSkipActivity(
+      activity.id,
+      'done',
+      actedAt ? { actedAt } : undefined,
+    );
+    if (result) {
+      const { activity: updated, event } = result;
       const nextHour = formatClock(updated.nextDueAt, settings.timezone);
-      if (updated.skippedInQuiet.length > 0) {
-        showToast(`Feito! Você descansa — próximo às ${nextHour}`, snapshot);
-      } else {
-        showToast(`Feito! Próximo alerta às ${nextHour}`, snapshot);
-      }
+      const actedHour = formatClock(event.actedAt, settings.timezone);
+      const head = event.source === 'backfill' ? `Feito às ${actedHour}` : 'Feito!';
+      const nextIsOverdue = new Date(updated.nextDueAt).getTime() <= Date.now();
+      const message = nextIsOverdue
+        ? `${head} · próximo lembrete já está atrasado`
+        : updated.skippedInQuiet.length > 0
+          ? `${head} Você descansa — próximo às ${nextHour}`
+          : `${head} · próximo às ${nextHour}`;
+      showToast(message, { snapshot, eventId: event.id });
     }
     await refreshAndSync();
   }
 
   async function handleSkip(activity: Activity) {
     const snapshot = structuredClone(activity);
-    const updated = store.completeOrSkipActivity(activity.id, 'skipped');
-    if (updated) {
-      showToast(`Pulado. Próximo às ${formatClock(updated.nextDueAt, settings.timezone)}`, snapshot);
+    const result = store.completeOrSkipActivity(activity.id, 'skipped');
+    if (result) {
+      showToast(`Pulado. Próximo às ${formatClock(result.activity.nextDueAt, settings.timezone)}`, {
+        snapshot,
+        eventId: result.event.id,
+      });
     }
     await refreshAndSync();
   }
 
   async function handleSnooze(activity: Activity, minutes: number) {
     const snapshot = structuredClone(activity);
-    store.snoozeActivity(activity.id, minutes);
-    showToast(`Adiado por ${minutes} min`, snapshot);
+    const result = store.snoozeActivity(activity.id, minutes);
+    showToast(`Adiado por ${minutes} min`, {
+      snapshot,
+      eventId: result?.event.id,
+    });
     await refreshAndSync();
   }
 
   async function handleUndo() {
-    if (!toast?.undoSnapshot) return;
-    store.restoreActivity(toast.undoSnapshot);
+    if (!toast?.undo) return;
+    store.restoreActivity(toast.undo.snapshot, toast.undo.eventId);
     setToast(null);
     await refreshAndSync();
     showToast('Ação desfeita.');
@@ -516,7 +542,9 @@ export function App() {
             <button
               type="button"
               className="action-btn primary"
-              onClick={() => void handleDone(activity)}
+              onClick={() =>
+                dueState.kind === 'overdue' ? setWhenFor(activity) : void handleDone(activity)
+              }
             >
               <Check size={16} />
               Já fiz
@@ -723,6 +751,20 @@ export function App() {
         Nova rotina
       </button>
 
+      {whenFor && (
+        <WhenSheet
+          activity={whenFor}
+          timezone={tz}
+          nowMs={nowMs}
+          onClose={() => setWhenFor(null)}
+          onConfirm={async (actedAt) => {
+            const target = whenFor;
+            if (target) await handleDone(target, actedAt);
+            setWhenFor(null);
+          }}
+        />
+      )}
+
       {editingActivity !== undefined && (
         <ActivitySheet
           settings={settings}
@@ -760,7 +802,7 @@ export function App() {
       {toast && (
         <div className="toast" role="status" aria-live="polite">
           <span>{toast.message}</span>
-          {toast.undoSnapshot && (
+          {toast.undo && (
             <button type="button" className="undo-btn" onClick={() => void handleUndo()}>
               Desfazer
             </button>

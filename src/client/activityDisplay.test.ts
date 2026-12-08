@@ -84,6 +84,8 @@ describe('activityDisplay temporal semantics', () => {
         action: 'done',
         scheduledFor: spDate('2026-12-02T14:00:00').toISOString(),
         actedAt: spDate('2026-12-02T14:10:00').toISOString(),
+        recordedAt: spDate('2026-12-02T14:10:00').toISOString(),
+        source: 'live',
       },
       {
         id: 'e1',
@@ -91,6 +93,8 @@ describe('activityDisplay temporal semantics', () => {
         action: 'done',
         scheduledFor: spDate('2026-12-02T08:00:00').toISOString(),
         actedAt: spDate('2026-12-02T08:05:00').toISOString(),
+        recordedAt: spDate('2026-12-02T08:05:00').toISOString(),
+        source: 'live',
       },
       {
         id: 'e0',
@@ -98,6 +102,8 @@ describe('activityDisplay temporal semantics', () => {
         action: 'skipped',
         scheduledFor: spDate('2026-12-02T12:00:00').toISOString(),
         actedAt: spDate('2026-12-02T12:00:00').toISOString(),
+        recordedAt: spDate('2026-12-02T12:00:00').toISOString(),
+        source: 'live',
       },
     ];
     expect(formatActivityMemory(activity, twoToday, now, TZ)).toBe(
